@@ -174,15 +174,20 @@ function confirmBox(title, text, okLabel = 'Đồng ý', withNote = false) {
 }
 
 // ------------------------------------------------------------------ khởi động
+/** Tên làng: lấy từ cài đặt, mặc định Làng Nam Viên */
+const DEFAULT_LANG = 'Làng Nam Viên';
+const tenLang = () => (S.settings && S.settings.tenLang) || DEFAULT_LANG;
+
 async function boot() {
   try {
     const r = await api('/api/me');
     S.settings = r.settings || {};
+    S.bootError = '';
     if (!r.user) return renderAuth();
     S.me = r.user;
     await loadData();
     renderShell();
-  } catch (e) { renderAuth(); }
+  } catch (e) { S.bootError = e.message; renderAuth(); }
 }
 
 async function loadData() {
@@ -203,9 +208,9 @@ function setViewer(id) { S.viewerId = id; localStorage.setItem('gp_viewer', id);
 
 // ------------------------------------------------------------------ đăng nhập / đăng ký
 function renderAuth(mode = 'login') {
-  document.title = 'Đăng nhập — Gia Phả Làng';
+  document.title = `Đăng nhập — Gia phả ${tenLang()}`;
   $('#app').innerHTML = `<div class="auth-wrap"><div class="auth-card">
-    <div class="auth-head"><img class="auth-logo" src="/img/logo.svg" alt=""><h1>GIA PHẢ ${esc((S.settings.tenLang || 'làng').toUpperCase())}</h1>
+    <div class="auth-head"><img class="auth-logo" src="/img/logo.svg" alt=""><h1>GIA PHẢ ${esc(tenLang().toUpperCase())}</h1>
     <p>Gia phả các dòng họ trong làng</p></div>
     <div class="auth-tabs"><button data-m="login" class="${mode === 'login' ? 'active' : ''}">Đăng nhập</button><button data-m="register" class="${mode === 'register' ? 'active' : ''}">Đăng ký</button></div>
     <form class="auth-body" id="auth-form">
@@ -223,7 +228,7 @@ function renderAuth(mode = 'login') {
       <div class="reg-sep">Thông tin đăng nhập</div>` : ''}
       <label class="f">Tên đăng nhập<input type="text" name="username" required autocomplete="username" placeholder="vd: nguyenvana"></label>
       <label class="f">Mật khẩu<input type="password" name="password" required autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"></label>
-      <div class="err" id="auth-err"></div>
+      <div class="err" id="auth-err">${S.bootError ? esc(S.bootError) : ''}</div>
       <button class="btn primary" style="justify-content:center;padding:10px">${mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</button>
       ${mode === 'register' ? '<p class="small muted" style="margin:0">🛈 Yêu cầu tạo tài khoản được gửi tới <b>quản trị</b>. Quản trị dựa vào tên bố mẹ để xác minh và gắn bạn vào đúng chỗ trong gia phả; bạn đăng nhập được sau khi được xác nhận.</p>' : ''}
     </form></div></div>`;
@@ -284,9 +289,9 @@ function pendingForMe() {
 }
 
 function renderShell() {
-  document.title = `Gia phả ${S.settings.tenLang || ''}`;
+  document.title = `Gia phả ${tenLang()}`;
   $('#app').innerHTML = `<header class="topbar">
-    <div class="brand"><img class="logo-img" src="/img/logo.svg" alt="Logo"><div><b>Gia phả ${esc(S.settings.tenLang || '')}</b><span>${clans().filter(c => c.roots.length).length} dòng họ · ${S.persons.length} người</span></div></div>
+    <div class="brand"><img class="logo-img" src="/img/logo.svg" alt="Logo"><div><b>Gia phả ${esc(tenLang())}</b><span>${clans().filter(c => c.roots.length).length} dòng họ · ${S.persons.length} người</span></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="userbox"><span class="uname">👤 ${esc(S.me.fullName)}${S.me.isAdmin ? ' · Quản trị' : ''}</span><button class="btn sm" id="logout">Đăng xuất</button></div>
   </header><main id="main"></main>
@@ -365,7 +370,7 @@ async function submitProposal(body) {
 // ------------------------------------------------------------------ form thông tin người
 function openPersonForm({ mode, person = null, preset = {}, title }) {
   const v = Object.assign({ hoTen: '', gioiTinh: 'nam', ngaySinh: '', ngayMat: '', conThu: '', fatherId: '', motherId: '', spouseIds: [],
-    hoGiaDinh: '', laChuHo: false, queQuan: S.settings.tenLang || '', ngheNghiep: '', diaChi: '', ghiChu: '' }, person || {}, preset);
+    hoGiaDinh: '', laChuHo: false, queQuan: tenLang(), ngheNghiep: '', diaChi: '', ghiChu: '' }, person || {}, preset);
   let spouses = [...(v.spouseIds || [])];
   const childIds = preset.childIds || [];
   const hhs = households();
@@ -749,7 +754,7 @@ function viewClans(main) {
         <button class="btn sm gold" data-cprint="${esc(c.name)}">🖨 In gia phả họ</button>
       </div></div>`;
   };
-  main.innerHTML = `<div class="page-head"><div><h2>Các dòng họ ${esc(S.settings.tenLang || '')}</h2>
+  main.innerHTML = `<div class="page-head"><div><h2>Các dòng họ ${esc(tenLang())}</h2>
       <p>Họ của mỗi người tính theo dòng cha. Con dâu, con rể vẫn giữ họ gốc của mình.</p></div>
       <button class="btn primary" id="c-add">＋ Thêm thủy tổ dòng họ mới</button></div>
     <div class="clan-grid">${main_.map(card).join('') || '<div class="panel empty">Chưa có dòng họ nào</div>'}</div>

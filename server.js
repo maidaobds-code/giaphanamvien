@@ -40,7 +40,7 @@ let db = null;
 
 function emptyDb() {
   return {
-    settings: { tenLang: 'Làng của chúng ta', tenDongHo: 'Dòng họ', moTa: '' },
+    settings: { tenLang: 'Làng Nam Viên', tenDongHo: '', moTa: 'Gia phả các dòng họ làng Nam Viên.' },
     users: [],
     persons: [],
     proposals: [],
@@ -596,7 +596,7 @@ async function handleApi(req, res, pathname, body) {
   }
   if (pathname === '/api/settings' && method === 'POST') {
     if (!user.isAdmin) return send(res, 403, { error: 'Chỉ quản trị / trưởng tộc được đổi thông tin này' });
-    db.settings = { tenLang: cleanStr(body.tenLang, 100), tenDongHo: cleanStr(body.tenDongHo, 100), moTa: cleanStr(body.moTa, 1000) };
+    db.settings = { tenLang: cleanStr(body.tenLang, 100) || 'Làng Nam Viên', tenDongHo: cleanStr(body.tenDongHo, 100), moTa: cleanStr(body.moTa, 1000) };
     saveDb();
     return send(res, 200, { settings: db.settings });
   }
