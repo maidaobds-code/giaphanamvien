@@ -37,13 +37,19 @@ function explain(status, text) {
   if (code === 'PGRST205' || code === '42P01')
     return 'Supabase chưa có bảng giapha_store: vào Supabase → SQL Editor → dán nội dung file supabase.sql → Run (đúng project trong SUPABASE_URL), rồi tải lại trang.';
   if (status === 401 || status === 403 || /JWT|apikey|Invalid API key/i.test(text))
-    return 'Khóa Supabase không đúng: SUPABASE_SERVICE_ROLE_KEY phải là khóa service_role (không phải anon) của cùng project với SUPABASE_URL; sửa trên Vercel rồi Redeploy.';
+    return 'Khóa Supabase không đúng: SUPABASE_SERVICE_ROLE_KEY phải là Secret key (sb_secret_…) hoặc khóa service_role — không phải '
+      + 'Publishable / anon — của cùng project với SUPABASE_URL, chép đủ cả khóa; sửa trên Vercel rồi Redeploy. '
+      + `(Supabase ${status}: ${text.slice(0, 160)})`;
   return `Supabase ${status}: ${text.slice(0, 300)}`;
 }
 
 function supabaseStore(url, key, table = process.env.SUPABASE_TABLE || 'giapha_store') {
   const base = url.replace(/\/+$/, '') + '/rest/v1/' + encodeURIComponent(table);
-  const headers = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+  key = String(key).trim();
+  // Khóa kiểu mới (sb_secret_…) chỉ gửi trong header apikey; khóa kiểu cũ (service_role, dạng JWT eyJ…) gửi cả Authorization
+  const headers = key.startsWith('sb_')
+    ? { apikey: key, 'Content-Type': 'application/json' }
+    : { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
   async function call(method, query, body, prefer) {
     let r;
     try {

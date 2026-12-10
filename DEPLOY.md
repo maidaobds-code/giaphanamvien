@@ -10,7 +10,10 @@ Vercel không có ổ đĩa lâu dài nên **bắt buộc** phải có Supabase,
 2. Mở **SQL Editor** → **New query** → dán toàn bộ nội dung file [`supabase.sql`](supabase.sql) → **Run**.
 3. Vào **Project Settings → API** (hoặc *API Keys*), ghi lại:
    - **Project URL** — dạng `https://xxxx.supabase.co`
-   - Khóa **service_role** (bí mật) — chỉ dán vào Vercel, **không** đưa lên GitHub, không gửi cho ai.
+   - Khóa bí mật: **Project Settings → API Keys → Secret keys** → dòng `default` → bấm nút **sao chép** để lấy
+     **đủ** khóa `sb_secret_…` (đừng chép chữ đang hiện, vì phần sau bị che bằng dấu chấm). Project cũ có thể dùng
+     khóa **service_role** (tab *Legacy API keys*, dạng `eyJ…`). **Không** dùng khóa *Publishable* / *anon*.
+     Khóa này chỉ dán vào Vercel, **không** đưa lên GitHub, không gửi cho ai.
 
 ## 2. Cấu hình Vercel
 
@@ -19,7 +22,7 @@ Vercel không có ổ đĩa lâu dài nên **bắt buộc** phải có Supabase,
    | Tên | Giá trị |
    |---|---|
    | `SUPABASE_URL` | Project URL ở bước 1 |
-   | `SUPABASE_SERVICE_ROLE_KEY` | khóa service_role ở bước 1 |
+   | `SUPABASE_SERVICE_ROLE_KEY` | khóa bí mật ở bước 1 (`sb_secret_…` hoặc service_role `eyJ…`) |
    | `SEED` | `0` — để bắt đầu với gia phả trống (bỏ qua nếu muốn có dữ liệu mẫu để thử) |
    | `ADMIN_USERNAME` | tên đăng nhập của quản trị, vd. `quantri` (chữ thường không dấu, số, `_` `.`) |
    | `ADMIN_PASSWORD` | mật khẩu quản trị (tối thiểu 6 ký tự) |
