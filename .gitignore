@@ -1,0 +1,8 @@
+# Dữ liệu thật của làng (tài khoản, mật khẩu đã băm, phiên đăng nhập) — không đưa lên git
+data/
+*.tmp
+
+node_modules/
+.claude/
+.DS_Store
+Thumbs.db
