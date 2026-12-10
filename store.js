@@ -30,14 +30,30 @@ function fileStore(file) {
   };
 }
 
+/** Đổi lỗi của Supabase thành hướng dẫn dễ hiểu */
+function explain(status, text) {
+  let code = '';
+  try { code = JSON.parse(text).code || ''; } catch { /* không phải JSON */ }
+  if (code === 'PGRST205' || code === '42P01')
+    return 'Supabase chưa có bảng giapha_store: vào Supabase → SQL Editor → dán nội dung file supabase.sql → Run (đúng project trong SUPABASE_URL), rồi tải lại trang.';
+  if (status === 401 || status === 403 || /JWT|apikey|Invalid API key/i.test(text))
+    return 'Khóa Supabase không đúng: SUPABASE_SERVICE_ROLE_KEY phải là khóa service_role (không phải anon) của cùng project với SUPABASE_URL; sửa trên Vercel rồi Redeploy.';
+  return `Supabase ${status}: ${text.slice(0, 300)}`;
+}
+
 function supabaseStore(url, key, table = process.env.SUPABASE_TABLE || 'giapha_store') {
   const base = url.replace(/\/+$/, '') + '/rest/v1/' + encodeURIComponent(table);
   const headers = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
   async function call(method, query, body, prefer) {
-    const r = await fetch(base + query, { method, headers: { ...headers, ...(prefer ? { Prefer: prefer } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    let r;
+    try {
+      r = await fetch(base + query, { method, headers: { ...headers, ...(prefer ? { Prefer: prefer } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      throw new Error('Không kết nối được Supabase — kiểm tra SUPABASE_URL (dạng https://xxxx.supabase.co) và project Supabase không bị tạm dừng (Paused).');
+    }
     const text = await r.text();
     if (!r.ok) {
-      const err = new Error(`Supabase ${r.status}: ${text.slice(0, 300)}`);
+      const err = new Error(explain(r.status, text));
       err.status = r.status;
       throw err;
     }
@@ -45,7 +61,12 @@ function supabaseStore(url, key, table = process.env.SUPABASE_TABLE || 'giapha_s
   }
   return {
     kind: 'supabase',
-    cacheable: false, // nhiều máy chủ chạy song song: luôn đọc dữ liệu mới nhất
+    cacheable: false, // nhiều máy chủ chạy song song: kiểm tra phiên bản trước khi dùng bản trong bộ nhớ
+    /** Chỉ lấy số phiên bản (vài chục byte) để biết dữ liệu có đổi không */
+    async version() {
+      const rows = await call('GET', '?id=eq.1&select=version');
+      return rows && rows.length ? rows[0].version : null;
+    },
     async load() {
       const rows = await call('GET', '?id=eq.1&select=data,version');
       return rows && rows.length ? { data: rows[0].data, version: rows[0].version } : null;
@@ -61,7 +82,8 @@ function supabaseStore(url, key, table = process.env.SUPABASE_TABLE || 'giapha_s
     },
     /** Ghi nếu dữ liệu vẫn ở phiên bản `version`; trả về ok:false nếu đã có người ghi trước */
     async save(data, version) {
-      const rows = await call('PATCH', `?id=eq.1&version=eq.${Number(version)}`,
+      // select=version: Supabase chỉ trả về số phiên bản, không gửi lại cả tài liệu
+      const rows = await call('PATCH', `?id=eq.1&version=eq.${Number(version)}&select=version`,
         { data, version: version + 1, updated_at: new Date().toISOString() }, 'return=representation');
       return rows && rows.length ? { ok: true, version: version + 1 } : { ok: false };
     },

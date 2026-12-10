@@ -10,3 +10,6 @@ create table if not exists public.giapha_store (
 -- Bật bảo mật theo dòng và KHÔNG tạo chính sách nào: chỉ khóa service_role (đặt trên Vercel)
 -- mới đọc / ghi được; khóa công khai (anon) không xem được dữ liệu.
 alter table public.giapha_store enable row level security;
+
+-- Báo Supabase nạp lại danh sách bảng ngay (tránh lỗi "Could not find the table ... in the schema cache").
+notify pgrst, 'reload schema';

@@ -66,3 +66,22 @@ Toàn bộ gia phả là một tài liệu JSON trong bảng `giapha_store` (m�
 nếu hai người sửa cùng lúc, máy chủ đọc lại dữ liệu mới nhất và xử lý lại, nên không ai ghi đè ai.
 Cách này phù hợp quy mô một làng (vài nghìn người). Bảng bật Row Level Security và không có chính sách
 nào, nên chỉ khóa service_role trên máy chủ đọc / ghi được.
+
+## Tiết kiệm tài nguyên (gói miễn phí Vercel + Supabase)
+
+- Máy chủ giữ dữ liệu trong bộ nhớ và chỉ hỏi Supabase **số phiên bản** (vài chục byte) mỗi lần; chỉ tải lại cả gia phả
+  khi có người vừa sửa. Khi ghi, Supabase chỉ trả về số phiên bản.
+- Đăng nhập / đăng xuất **không ghi** vào cơ sở dữ liệu (cookie có chữ ký).
+- Mở trang chỉ cần **một** lần gọi máy chủ; dữ liệu được nén gzip (~23 KB → ~2 KB) và trình duyệt nhận `304` khi không có gì đổi.
+- Hàm Vercel chạy ở Singapore (`sin1`, cùng vùng với Supabase nên nhanh hơn, ít thời gian chạy hơn), tối đa 10 giây.
+  Nếu project Supabase ở vùng khác, đổi `regions` trong `vercel.json` cho cùng vùng.
+- Vercel Cron gọi `/api/ping` mỗi ngày một lần để project Supabase miễn phí **không bị tạm dừng** sau 7 ngày không ai dùng.
+
+## Lỗi thường gặp
+
+| Thông báo | Cách sửa |
+|---|---|
+| *Supabase chưa có bảng giapha_store* (`PGRST205`) | Chạy `supabase.sql` trong **SQL Editor** của **đúng** project có địa chỉ trong `SUPABASE_URL`, rồi tải lại trang |
+| *Khóa Supabase không đúng* | `SUPABASE_SERVICE_ROLE_KEY` phải là khóa **service_role** của cùng project; sửa trên Vercel rồi **Redeploy** |
+| *Không kết nối được Supabase* | Kiểm tra `SUPABASE_URL`; nếu project bị *Paused* thì bấm **Restore** trên Supabase |
+| *Chưa cấu hình Supabase* | Thêm hai biến môi trường trên Vercel rồi **Redeploy** |

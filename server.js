@@ -13,6 +13,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { createStore } = require('./store');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -49,7 +50,7 @@ function emptyDb() {
     clanHan: {},
     clanNames: {},
     clanMerge: {},
-    sessions: {}
+    sessionSecret: crypto.randomBytes(32).toString('hex')
   };
 }
 
@@ -62,7 +63,10 @@ function upgradeDb() {
   const before = JSON.stringify(db);
   db.settings = db.settings || emptyDb().settings;
   for (const k of ['users', 'persons', 'proposals', 'customSurnames']) db[k] = db[k] || [];
-  for (const k of ['sessions', 'clanOwners', 'clanHan', 'clanNames', 'clanMerge']) db[k] = db[k] || {};
+  for (const k of ['clanOwners', 'clanHan', 'clanNames', 'clanMerge']) db[k] = db[k] || {};
+  // phiên đăng nhập không còn lưu trong dữ liệu (xem startSession)
+  delete db.sessions;
+  db.sessionSecret = db.sessionSecret || crypto.randomBytes(32).toString('hex');
   normalizeClanKeys();
   ensureEnvAdmin();
   if (JSON.stringify(db) !== before) dirty = true;
@@ -97,15 +101,18 @@ function ensureEnvAdmin() {
   if (u.status && u.status !== 'active') { u.status = 'active'; delete u.rejectReason; }
   if (process.env.ADMIN_RESET_PASSWORD === '1' && password.length >= 6 && !checkPassword(password, u)) {
     Object.assign(u, hashPassword(password));
-    // đăng xuất các phiên cũ của tài khoản này
-    for (const [t, ss] of Object.entries(db.sessions)) if (ss.userId === u.id) delete db.sessions[t];
+    u.sessionGen = (u.sessionGen || 0) + 1; // đăng xuất các phiên cũ của tài khoản này
     console.log(`Đã đặt lại mật khẩu cho @${username} theo ADMIN_PASSWORD`);
   }
 }
 
-/** Đọc dữ liệu: file thì đọc một lần rồi giữ trong bộ nhớ; Supabase thì đọc mới mỗi yêu cầu */
+/** Đọc dữ liệu: file thì đọc một lần rồi giữ trong bộ nhớ; Supabase thì chỉ tải lại khi phiên bản đã đổi */
 async function loadDb() {
   if (db && store.cacheable) return;
+  if (db && store.version) {
+    const v = await store.version();
+    if (v === dbVersion) return; // không ai sửa từ lần trước: dùng bản trong bộ nhớ
+  }
   const r = await store.load();
   if (r) { db = r.data; dbVersion = r.version; upgradeDb(); return; }
   // chưa có dữ liệu: tạo mới (có dữ liệu mẫu trừ khi SEED=0)
@@ -466,27 +473,38 @@ function parseCookies(req) {
   return out;
 }
 
+/*
+ * Phiên đăng nhập là cookie có chữ ký (HMAC), không lưu vào cơ sở dữ liệu: đăng nhập / đăng xuất không phải ghi gì.
+ * cookie = userId.hạn.thếHệ.chữKý — tăng user.sessionGen để đăng xuất mọi nơi của một tài khoản.
+ */
+function signSession(payload) {
+  return crypto.createHmac('sha256', db.sessionSecret).update(payload).digest('base64url');
+}
 function currentUser(req) {
   const token = parseCookies(req).gp_session;
   if (!token) return null;
-  const s = db.sessions[token];
-  if (!s) return null;
-  if (Date.parse(s.expires) < Date.now()) { delete db.sessions[token]; saveDb(); return null; }
-  return userById(s.userId) || null;
+  const parts = token.split('.');
+  if (parts.length !== 4) return null;
+  const [uid, exp, gen, sig] = parts;
+  const good = Buffer.from(signSession(`${uid}.${exp}.${gen}`));
+  const got = Buffer.from(sig);
+  if (got.length !== good.length || !crypto.timingSafeEqual(got, good)) return null;
+  if (Number(exp) < Date.now()) return null;
+  const u = userById(uid);
+  if (!u || String(u.sessionGen || 0) !== gen) return null;
+  return u;
 }
 
 function startSession(res, user) {
-  const token = crypto.randomBytes(32).toString('hex');
-  db.sessions[token] = { userId: user.id, expires: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString() };
-  // dọn phiên đã hết hạn
-  for (const [t, s] of Object.entries(db.sessions)) if (Date.parse(s.expires) < Date.now()) delete db.sessions[t];
+  const payload = `${user.id}.${Date.now() + SESSION_DAYS * 864e5}.${user.sessionGen || 0}`;
+  const token = payload + '.' + signSession(payload);
   res.setHeader('Set-Cookie', `gp_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${res.secure ? '; Secure' : ''}`);
 }
 
 /* Phản hồi API được giữ lại trong `out` cho tới khi dữ liệu đã lưu xong, rồi mới gửi đi */
 function makeOut(req) {
   return {
-    status: 200, body: '{}', headers: {},
+    status: 200, body: '{}', headers: {}, req,
     secure: req.headers['x-forwarded-proto'] === 'https',
     setHeader(k, v) { this.headers[k] = v; }
   };
@@ -496,8 +514,21 @@ function send(out, status, obj) {
   out.body = JSON.stringify(obj);
 }
 function flush(res, out) {
-  res.writeHead(out.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...out.headers });
-  res.end(out.body);
+  const req = out.req || { headers: {}, method: 'GET' };
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...out.headers };
+  // GET thành công: gắn ETag, trình duyệt hỏi lại và nhận 304 (không gửi lại dữ liệu) nếu không có gì đổi
+  if (req.method === 'GET' && out.status === 200) {
+    const etag = '"' + crypto.createHash('sha1').update(out.body).digest('base64url') + '"';
+    headers.ETag = etag; headers['Cache-Control'] = 'private, no-cache';
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+  }
+  // nén gzip: dữ liệu gia phả nhỏ đi khoảng 5–8 lần
+  let body = Buffer.from(out.body);
+  if (body.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    body = zlib.gzipSync(body); headers['Content-Encoding'] = 'gzip'; headers.Vary = 'Accept-Encoding';
+  }
+  res.writeHead(out.status, headers);
+  res.end(body);
 }
 
 function readBody(req) {
@@ -576,25 +607,32 @@ async function handleApi(req, res, pathname, body) {
     if (!u || !checkPassword(String(body.password || ''), u)) return send(res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu' });
     if (userStatus(u) === 'pending') return send(res, 403, { error: 'Tài khoản đang chờ quản trị xác nhận. Vui lòng quay lại sau.' });
     if (userStatus(u) === 'rejected') return send(res, 403, { error: 'Yêu cầu tạo tài khoản đã bị từ chối' + (u.rejectReason ? ': ' + u.rejectReason : '') + '. Liên hệ quản trị của làng.' });
-    startSession(res, u); saveDb();
+    startSession(res, u);
     return send(res, 200, { user: publicUser(u) });
   }
   if (pathname === '/api/logout' && method === 'POST') {
-    const token = parseCookies(req).gp_session;
-    if (token) delete db.sessions[token];
     res.setHeader('Set-Cookie', `gp_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${res.secure ? '; Secure' : ''}`);
-    saveDb();
     return send(res, 200, { ok: true });
   }
   if (pathname === '/api/me' && method === 'GET') {
-    return send(res, 200, { user: publicUser(user), settings: db.settings });
+    // ?data=1: gửi kèm toàn bộ dữ liệu khi đã đăng nhập (mở trang chỉ cần một lần gọi)
+    const active = user && userStatus(user) === 'active';
+    return send(res, 200, { user: active ? publicUser(user) : null, settings: db.settings,
+      data: active && /[?&]data=1/.test(req.url) ? dataFor(user) : undefined });
   }
+  // Vercel Cron gọi mỗi ngày để Supabase (gói miễn phí) không tự tạm dừng khi ít người dùng
+  if (pathname === '/api/ping' && method === 'GET') return send(res, 200, { ok: true, version: dbVersion });
 
   // ---- cần đăng nhập
   if (!user || userStatus(user) !== 'active') return send(res, 401, { error: 'Vui lòng đăng nhập' });
 
-  if (pathname === '/api/data' && method === 'GET') {
-    return send(res, 200, {
+  if (pathname === '/api/data' && method === 'GET') return send(res, 200, dataFor(user));
+  return handleApiAuthed(req, res, pathname, body, user, method);
+}
+
+function dataFor(user) {
+  {
+    return {
       me: publicUser(user),
       settings: db.settings,
       persons: db.persons,
@@ -606,8 +644,11 @@ async function handleApi(req, res, pathname, body) {
       clanNames: db.clanNames || {},
       clanMerge: db.clanMerge || {},
       registrations: user.isAdmin ? db.users.filter(u => u.status && u.status !== 'active' || u.reg).map(regView) : []
-    });
+    };
   }
+}
+
+async function handleApiAuthed(req, res, pathname, body, user, method) {
   if (pathname === '/api/proposals' && method === 'POST') {
     const pr = createProposal(user, body);
     saveDb();
@@ -655,7 +696,7 @@ async function handleApi(req, res, pathname, body) {
     } else {
       target.status = 'rejected';
       target.rejectReason = cleanStr(body.reason, 200);
-      for (const [tk, ss] of Object.entries(db.sessions)) if (ss.userId === target.id) delete db.sessions[tk];
+      target.sessionGen = (target.sessionGen || 0) + 1; // đăng xuất tài khoản bị từ chối
     }
     target.decidedBy = user.fullName; target.decidedAt = now();
     saveDb();
@@ -793,7 +834,7 @@ async function handler(req, res) {
     const noStore = process.env.VERCEL && store.kind === 'file';
     send(o, 500, { error: noStore
       ? 'Chưa cấu hình Supabase: thêm biến môi trường SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY trên Vercel (xem DEPLOY.md)'
-      : 'Lỗi máy chủ: ' + (e.message || e) });
+      : (/^(Supabase|Khóa Supabase|Không kết nối)/.test(e.message || '') ? e.message : 'Lỗi máy chủ: ' + (e.message || e)) });
     flush(res, o);
   }
 }

@@ -180,18 +180,18 @@ const tenLang = () => (S.settings && S.settings.tenLang) || DEFAULT_LANG;
 
 async function boot() {
   try {
-    const r = await api('/api/me');
+    const r = await api('/api/me?data=1');
     S.settings = r.settings || {};
     S.bootError = '';
     if (!r.user) return renderAuth();
     S.me = r.user;
-    await loadData();
+    if (r.data) applyData(r.data); else await loadData();
     renderShell();
   } catch (e) { S.bootError = e.message; renderAuth(); }
 }
 
-async function loadData() {
-  const d = await api('/api/data');
+async function loadData() { applyData(await api('/api/data')); }
+function applyData(d) {
   S.me = d.me; S.settings = d.settings; S.persons = d.persons; S.users = d.users; S.proposals = d.proposals; S.clanOwners = d.clanOwners || {};
   S.clanHan = d.clanHan || {}; Surnames.setCustom(d.customSurnames || []);
   S.clanNames = d.clanNames || {}; S.clanMerge = d.clanMerge || {}; S._clans = null;

@@ -21,7 +21,7 @@ const { supabaseStore } = require('../store');
   const file = process.argv.find(a => a.endsWith('.json')) || path.join(__dirname, '..', 'data', 'db.json');
   if (!fs.existsSync(file)) { console.error('Không thấy file dữ liệu: ' + file); process.exit(1); }
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  data.sessions = {}; // không mang phiên đăng nhập cũ lên
+  delete data.sessions; // phiên đăng nhập cũ (bản cũ) không mang lên
   const store = supabaseStore(url, key);
   const cur = await store.load();
   console.log(`Dữ liệu trên máy: ${data.persons.length} người, ${data.users.length} tài khoản.`);
