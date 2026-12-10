@@ -64,7 +64,43 @@ function upgradeDb() {
   for (const k of ['users', 'persons', 'proposals', 'customSurnames']) db[k] = db[k] || [];
   for (const k of ['sessions', 'clanOwners', 'clanHan', 'clanNames', 'clanMerge']) db[k] = db[k] || {};
   normalizeClanKeys();
+  ensureEnvAdmin();
   if (JSON.stringify(db) !== before) dirty = true;
+}
+
+/*
+ * Tài khoản quản trị khai báo bằng biến môi trường (vd. trên Vercel → Settings → Environment Variables):
+ *   ADMIN_USERNAME          tên đăng nhập (chữ thường không dấu, số, _ hoặc .)
+ *   ADMIN_PASSWORD          mật khẩu (tối thiểu 6 ký tự) — chỉ dùng khi tạo mới tài khoản
+ *   ADMIN_NAME              họ tên hiển thị (tuỳ chọn)
+ *   ADMIN_RESET_PASSWORD=1  đặt lại mật khẩu theo ADMIN_PASSWORD (khi quên mật khẩu; xong thì xóa biến này)
+ * Nếu chưa có thì tạo tài khoản (đã duyệt, quyền quản trị); nếu đã có thì bảo đảm vẫn là quản trị và không bị khóa.
+ */
+let envAdminWarned = false;
+function ensureEnvAdmin() {
+  const username = String(process.env.ADMIN_USERNAME || '').trim().toLowerCase();
+  const password = String(process.env.ADMIN_PASSWORD || '');
+  if (!username) return;
+  const warn = m => { if (!envAdminWarned) console.warn('ADMIN_USERNAME: ' + m); envAdminWarned = true; };
+  if (!/^[a-z0-9_.]{3,40}$/.test(username)) return warn('tên đăng nhập không hợp lệ');
+  let u = db.users.find(x => x.username === username);
+  if (!u) {
+    if (password.length < 6) return warn('cần ADMIN_PASSWORD tối thiểu 6 ký tự để tạo tài khoản');
+    const { salt, hash } = hashPassword(password);
+    u = { id: newId('u'), username, fullName: String(process.env.ADMIN_NAME || '').trim().slice(0, 100) || 'Quản trị',
+      salt, hash, personId: null, isAdmin: true, createdAt: now(), status: 'active', fromEnv: true };
+    db.users.push(u);
+    console.log(`Đã tạo tài khoản quản trị @${username} từ biến môi trường`);
+    return;
+  }
+  if (!u.isAdmin) u.isAdmin = true;
+  if (u.status && u.status !== 'active') { u.status = 'active'; delete u.rejectReason; }
+  if (process.env.ADMIN_RESET_PASSWORD === '1' && password.length >= 6 && !checkPassword(password, u)) {
+    Object.assign(u, hashPassword(password));
+    // đăng xuất các phiên cũ của tài khoản này
+    for (const [t, ss] of Object.entries(db.sessions)) if (ss.userId === u.id) delete db.sessions[t];
+    console.log(`Đã đặt lại mật khẩu cho @${username} theo ADMIN_PASSWORD`);
+  }
 }
 
 /** Đọc dữ liệu: file thì đọc một lần rồi giữ trong bộ nhớ; Supabase thì đọc mới mỗi yêu cầu */
@@ -78,6 +114,7 @@ async function loadDb() {
     require('./seed').applySeed(db, hashPassword);
     console.log('Đã nạp dữ liệu mẫu (xem README.md để biết tài khoản thử).');
   }
+  ensureEnvAdmin();
   const c = await store.create(db);
   if (!c) { db = null; return loadDb(); } // máy chủ khác vừa tạo, đọc lại
   dbVersion = c.version;

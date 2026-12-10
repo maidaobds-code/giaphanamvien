@@ -21,14 +21,29 @@ Vercel không có ổ đĩa lâu dài nên **bắt buộc** phải có Supabase,
    | `SUPABASE_URL` | Project URL ở bước 1 |
    | `SUPABASE_SERVICE_ROLE_KEY` | khóa service_role ở bước 1 |
    | `SEED` | `0` — để bắt đầu với gia phả trống (bỏ qua nếu muốn có dữ liệu mẫu để thử) |
+   | `ADMIN_USERNAME` | tên đăng nhập của quản trị, vd. `quantri` (chữ thường không dấu, số, `_` `.`) |
+   | `ADMIN_PASSWORD` | mật khẩu quản trị (tối thiểu 6 ký tự) |
+   | `ADMIN_NAME` | (tuỳ chọn) họ tên hiển thị, vd. `Ban quản trị làng` |
 
 2. **Settings → Build & Deployment**: *Framework Preset* = **Other**; để trống Build Command
    (file `vercel.json` đã cấu hình sẵn: trang web lấy từ `public/`, API ở `api/index.js`).
 3. **Deployments** → bản mới nhất → **Redeploy** (hoặc đẩy code mới lên GitHub, Vercel tự triển khai).
 
-Mở địa chỉ `https://….vercel.app`:
-- Nếu đặt `SEED=0`: người **đăng ký đầu tiên** trở thành quản trị.
-- Nếu không: có dữ liệu mẫu, đăng nhập `an` / `123456` rồi **đổi mật khẩu ngay**.
+Mở địa chỉ `https://….vercel.app` và đăng nhập bằng `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+
+### Tài khoản quản trị từ Vercel
+
+- Lần chạy đầu, nếu chưa có tài khoản `ADMIN_USERNAME`, máy chủ tự tạo tài khoản đó: đã duyệt, có quyền quản trị.
+- Nếu tài khoản đã có (vd. tài khoản cũ đưa lên từ máy), máy chủ bảo đảm nó **luôn là quản trị** và không bị khóa —
+  dùng để lấy lại quyền khi lỡ tay bỏ quyền quản trị của chính mình.
+- `ADMIN_PASSWORD` chỉ dùng khi **tạo mới**; sau đó đổi mật khẩu trong mục *Tài khoản* như bình thường.
+- **Quên mật khẩu:** đặt `ADMIN_PASSWORD` = mật khẩu mới và thêm `ADMIN_RESET_PASSWORD` = `1`, Redeploy, mở trang một lần
+  để máy chủ đặt lại mật khẩu, rồi **xóa** biến `ADMIN_RESET_PASSWORD` (nếu không, mỗi lần đổi mật khẩu trong app sẽ bị đặt lại).
+- Muốn thêm quản trị khác: đăng nhập bằng tài khoản này, vào *Tài khoản → Phân quyền*.
+- Không đặt `ADMIN_USERNAME`: nếu `SEED=0` thì người **đăng ký đầu tiên** là quản trị; nếu có dữ liệu mẫu thì đăng nhập
+  `an` / `123456` rồi **đổi mật khẩu ngay**.
+
+Sau khi đổi biến môi trường trên Vercel, phải **Redeploy** thì mới có hiệu lực.
 
 ## 3. (Tuỳ chọn) Đưa dữ liệu đang có trên máy lên Supabase
 
