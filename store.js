@@ -36,6 +36,8 @@ function explain(status, text) {
   try { code = JSON.parse(text).code || ''; } catch { /* không phải JSON */ }
   if (code === 'PGRST205' || code === '42P01')
     return 'Supabase chưa có bảng giapha_store: vào Supabase → SQL Editor → dán nội dung file supabase.sql → Run (đúng project trong SUPABASE_URL), rồi tải lại trang.';
+  if (code === '42501')
+    return 'Bảng giapha_store chưa được cấp quyền: vào Supabase → SQL Editor → dán TOÀN BỘ nội dung file supabase.sql (bản mới, có các dòng grant) → Run, rồi tải lại trang.';
   if (status === 401 || status === 403 || /JWT|apikey|Invalid API key/i.test(text))
     return 'Khóa Supabase không đúng: SUPABASE_SERVICE_ROLE_KEY phải là Secret key (sb_secret_…) hoặc khóa service_role — không phải '
       + 'Publishable / anon — của cùng project với SUPABASE_URL, chép đủ cả khóa; sửa trên Vercel rồi Redeploy. '

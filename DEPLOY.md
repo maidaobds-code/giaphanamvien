@@ -84,6 +84,7 @@ nào, nên chỉ khóa service_role trên máy chủ đọc / ghi được.
 
 | Thông báo | Cách sửa |
 |---|---|
+| *Bảng giapha_store chưa được cấp quyền* (`42501`) | Chạy lại **toàn bộ** `supabase.sql` (bản mới có các dòng `grant`) trong SQL Editor |
 | *Supabase chưa có bảng giapha_store* (`PGRST205`) | Chạy `supabase.sql` trong **SQL Editor** của **đúng** project có địa chỉ trong `SUPABASE_URL`, rồi tải lại trang |
 | *Khóa Supabase không đúng* | `SUPABASE_SERVICE_ROLE_KEY` phải là khóa **service_role** của cùng project; sửa trên Vercel rồi **Redeploy** |
 | *Không kết nối được Supabase* | Kiểm tra `SUPABASE_URL`; nếu project bị *Paused* thì bấm **Restore** trên Supabase |
