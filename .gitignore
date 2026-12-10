@@ -6,3 +6,8 @@ node_modules/
 .claude/
 .DS_Store
 Thumbs.db
+
+# Khóa bí mật (Supabase service_role…)
+.env
+.env.*
+.vercel/

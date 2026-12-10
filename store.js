@@ -1,0 +1,85 @@
+/*
+ * Nơi lưu dữ liệu gia phả. Toàn bộ dữ liệu là một tài liệu JSON:
+ *
+ *  - Supabase (khi có biến môi trường SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY):
+ *    lưu trong bảng giapha_store (một dòng, cột data kiểu jsonb). Mỗi lần ghi kèm số phiên bản
+ *    (version) để hai người sửa cùng lúc không ghi đè lên nhau: nếu dữ liệu đã đổi, máy chủ
+ *    đọc lại và xử lý lại yêu cầu. Dùng khi chạy trên Vercel (không có ổ đĩa lâu dài).
+ *  - File data/db.json (mặc định): khi chạy bằng `node server.js` trên máy tính / VPS.
+ */
+const fs = require('fs');
+const path = require('path');
+
+function fileStore(file) {
+  return {
+    kind: 'file',
+    cacheable: true, // một tiến trình duy nhất: giữ dữ liệu trong bộ nhớ
+    async load() {
+      if (!fs.existsSync(file)) return null;
+      return { data: JSON.parse(fs.readFileSync(file, 'utf8')), version: 0 };
+    },
+    async create(data) { this._write(data); return { version: 0 }; },
+    async save(data) { this._write(data); return { ok: true, version: 0 }; },
+    async remove() { if (fs.existsSync(file)) fs.unlinkSync(file); },
+    _write(data) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+      fs.renameSync(tmp, file);
+    }
+  };
+}
+
+function supabaseStore(url, key, table = process.env.SUPABASE_TABLE || 'giapha_store') {
+  const base = url.replace(/\/+$/, '') + '/rest/v1/' + encodeURIComponent(table);
+  const headers = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+  async function call(method, query, body, prefer) {
+    const r = await fetch(base + query, { method, headers: { ...headers, ...(prefer ? { Prefer: prefer } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const text = await r.text();
+    if (!r.ok) {
+      const err = new Error(`Supabase ${r.status}: ${text.slice(0, 300)}`);
+      err.status = r.status;
+      throw err;
+    }
+    return text ? JSON.parse(text) : null;
+  }
+  return {
+    kind: 'supabase',
+    cacheable: false, // nhiều máy chủ chạy song song: luôn đọc dữ liệu mới nhất
+    async load() {
+      const rows = await call('GET', '?id=eq.1&select=data,version');
+      return rows && rows.length ? { data: rows[0].data, version: rows[0].version } : null;
+    },
+    async create(data) {
+      try {
+        await call('POST', '', { id: 1, data, version: 1 }, 'return=minimal');
+        return { version: 1 };
+      } catch (e) {
+        if (e.status === 409) return null; // máy chủ khác vừa tạo trước
+        throw e;
+      }
+    },
+    /** Ghi nếu dữ liệu vẫn ở phiên bản `version`; trả về ok:false nếu đã có người ghi trước */
+    async save(data, version) {
+      const rows = await call('PATCH', `?id=eq.1&version=eq.${Number(version)}`,
+        { data, version: version + 1, updated_at: new Date().toISOString() }, 'return=representation');
+      return rows && rows.length ? { ok: true, version: version + 1 } : { ok: false };
+    },
+    /** Ghi đè toàn bộ (dùng khi chuyển dữ liệu lên) */
+    async replace(data) {
+      const cur = await this.load();
+      if (!cur) return this.create(data);
+      const r = await this.save(data, cur.version);
+      if (!r.ok) throw new Error('Dữ liệu vừa thay đổi, hãy chạy lại');
+      return r;
+    }
+  };
+}
+
+function createStore(dataFile) {
+  const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url && key) return supabaseStore(url, key);
+  return fileStore(dataFile);
+}
+
+module.exports = { createStore, fileStore, supabaseStore };

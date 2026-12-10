@@ -78,3 +78,10 @@ public/js/app.js     giao diện
 ```
 
 Quy tắc duyệt nằm ở `hasAuthority` / `evaluate` trong `server.js`.
+
+## Chạy 24/7 trên mạng (Vercel + Supabase)
+
+Xem [DEPLOY.md](DEPLOY.md). Tóm tắt: tạo bảng bằng `supabase.sql`, đặt biến môi trường `SUPABASE_URL` và
+`SUPABASE_SERVICE_ROLE_KEY` trên Vercel, rồi triển khai lại. Không có hai biến này thì máy chủ lưu vào `data/db.json`
+(chỉ dùng được khi chạy trên máy tính / VPS, không dùng được trên Vercel).
+

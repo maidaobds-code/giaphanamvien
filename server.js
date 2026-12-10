@@ -1,15 +1,19 @@
 /*
  * Gia Phả Làng — máy chủ Node.js thuần (không cần cài thêm thư viện).
- * Dữ liệu lưu trong data/db.json.
+ * Dữ liệu lưu trong data/db.json, hoặc trong Supabase nếu có biến môi trường
+ * SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (xem store.js, DEPLOY.md).
  *
  *   node server.js            chạy máy chủ (mặc định cổng 3000)
  *   node server.js --reset    xóa dữ liệu, nạp lại dữ liệu mẫu
  *   SEED=0 node server.js     khởi tạo dữ liệu trống (người đăng ký đầu tiên là Trưởng tộc / quản trị)
+ *
+ * Trên Vercel: api/index.js dùng hàm `handler` xuất ra từ file này.
  */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { createStore } = require('./store');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
@@ -49,37 +53,46 @@ function emptyDb() {
   };
 }
 
-function loadDb() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (process.argv.includes('--reset') && fs.existsSync(DB_FILE)) fs.unlinkSync(DB_FILE);
-  if (fs.existsSync(DB_FILE)) {
-    db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    db.sessions = db.sessions || {};
-    db.clanOwners = db.clanOwners || {};
-    db.customSurnames = db.customSurnames || [];
-    db.clanHan = db.clanHan || {};
-    db.clanNames = db.clanNames || {};
-    db.clanMerge = db.clanMerge || {};
-    normalizeClanKeys();
-    saveDb();
-  } else {
-    db = emptyDb();
-    if (process.env.SEED !== '0') {
-      require('./seed').applySeed(db, hashPassword);
-      console.log('Đã nạp dữ liệu mẫu (xem README.md để biết tài khoản thử).');
-    }
-    saveDb();
-  }
+const store = createStore(DB_FILE);
+let dbVersion = 0;   // phiên bản dữ liệu đang giữ (Supabase)
+let dirty = false;   // yêu cầu hiện tại đã thay đổi dữ liệu
+
+/** Bổ sung các trường mới cho dữ liệu cũ */
+function upgradeDb() {
+  const before = JSON.stringify(db);
+  db.settings = db.settings || emptyDb().settings;
+  for (const k of ['users', 'persons', 'proposals', 'customSurnames']) db[k] = db[k] || [];
+  for (const k of ['sessions', 'clanOwners', 'clanHan', 'clanNames', 'clanMerge']) db[k] = db[k] || {};
+  normalizeClanKeys();
+  if (JSON.stringify(db) !== before) dirty = true;
 }
 
-let saveTimer = null;
-function saveDb() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const tmp = DB_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-    fs.renameSync(tmp, DB_FILE);
-  }, 50);
+/** Đọc dữ liệu: file thì đọc một lần rồi giữ trong bộ nhớ; Supabase thì đọc mới mỗi yêu cầu */
+async function loadDb() {
+  if (db && store.cacheable) return;
+  const r = await store.load();
+  if (r) { db = r.data; dbVersion = r.version; upgradeDb(); return; }
+  // chưa có dữ liệu: tạo mới (có dữ liệu mẫu trừ khi SEED=0)
+  db = emptyDb();
+  if (process.env.SEED !== '0') {
+    require('./seed').applySeed(db, hashPassword);
+    console.log('Đã nạp dữ liệu mẫu (xem README.md để biết tài khoản thử).');
+  }
+  const c = await store.create(db);
+  if (!c) { db = null; return loadDb(); } // máy chủ khác vừa tạo, đọc lại
+  dbVersion = c.version;
+}
+
+/** Đánh dấu cần lưu; dữ liệu được ghi một lần khi xử lý xong yêu cầu */
+function saveDb() { dirty = true; }
+
+/** Ghi dữ liệu. false = có người khác vừa ghi trước (chỉ xảy ra với Supabase) */
+async function commitDb() {
+  if (!dirty) return true;
+  const r = await store.save(db, dbVersion);
+  if (!r.ok) return false;
+  dbVersion = r.version; dirty = false;
+  return true;
 }
 
 const personById = id => db.persons.find(p => p.id === id);
@@ -428,16 +441,35 @@ function currentUser(req) {
 function startSession(res, user) {
   const token = crypto.randomBytes(32).toString('hex');
   db.sessions[token] = { userId: user.id, expires: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString() };
-  res.setHeader('Set-Cookie', `gp_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`);
+  // dọn phiên đã hết hạn
+  for (const [t, s] of Object.entries(db.sessions)) if (Date.parse(s.expires) < Date.now()) delete db.sessions[t];
+  res.setHeader('Set-Cookie', `gp_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${res.secure ? '; Secure' : ''}`);
 }
 
-function send(res, status, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(body);
+/* Phản hồi API được giữ lại trong `out` cho tới khi dữ liệu đã lưu xong, rồi mới gửi đi */
+function makeOut(req) {
+  return {
+    status: 200, body: '{}', headers: {},
+    secure: req.headers['x-forwarded-proto'] === 'https',
+    setHeader(k, v) { this.headers[k] = v; }
+  };
+}
+function send(out, status, obj) {
+  out.status = status;
+  out.body = JSON.stringify(obj);
+}
+function flush(res, out) {
+  res.writeHead(out.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...out.headers });
+  res.end(out.body);
 }
 
 function readBody(req) {
+  // trên Vercel, thân yêu cầu có thể đã được đọc sẵn vào req.body
+  if (req.body !== undefined && req.body !== null) {
+    if (Buffer.isBuffer(req.body)) return Promise.resolve(req.body.length ? JSON.parse(req.body.toString('utf8')) : {});
+    if (typeof req.body === 'string') return Promise.resolve(req.body ? JSON.parse(req.body) : {});
+    return Promise.resolve(req.body);
+  }
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on('data', c => { size += c.length; if (size > 1e6) { reject(new Error('Dữ liệu quá lớn')); req.destroy(); } else chunks.push(c); });
@@ -470,10 +502,9 @@ function serveStatic(req, res, pathname) {
   });
 }
 
-async function handleApi(req, res, pathname) {
+async function handleApi(req, res, pathname, body) {
   const method = req.method;
   const user = currentUser(req);
-  const body = method === 'POST' ? await readBody(req) : {};
 
   // ---- công khai
   if (pathname === '/api/register' && method === 'POST') {
@@ -514,7 +545,7 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/logout' && method === 'POST') {
     const token = parseCookies(req).gp_session;
     if (token) delete db.sessions[token];
-    res.setHeader('Set-Cookie', 'gp_session=; HttpOnly; Path=/; Max-Age=0');
+    res.setHeader('Set-Cookie', `gp_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${res.secure ? '; Secure' : ''}`);
     saveDb();
     return send(res, 200, { ok: true });
   }
@@ -681,16 +712,64 @@ async function handleApi(req, res, pathname) {
   return send(res, 404, { error: 'Không tìm thấy API' });
 }
 
-loadDb();
+/* Các yêu cầu API trong cùng một máy chủ được xử lý lần lượt (dữ liệu là một tài liệu chung) */
+let queue = Promise.resolve();
+function exclusive(fn) {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
+}
 
-http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
-  try {
-    if (pathname.startsWith('/api/')) await handleApi(req, res, pathname);
-    else serveStatic(req, res, pathname);
-  } catch (e) {
-    send(res, 400, { error: e.message || 'Lỗi không xác định' });
+async function runApi(req, pathname, body) {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if (attempt) await new Promise(r => setTimeout(r, 20 + Math.random() * 60 * attempt)); // chờ chút rồi thử lại
+    await loadDb();
+    const out = makeOut(req);
+    try {
+      await handleApi(req, out, pathname, body);
+    } catch (e) {
+      send(out, 400, { error: e.message || 'Lỗi không xác định' });
+    }
+    if (await commitDb()) return out;
+    // người khác vừa ghi: đọc lại dữ liệu mới nhất và xử lý lại
+    dirty = false; db = null;
   }
-}).listen(PORT, () => {
-  console.log(`Gia Phả Làng đang chạy: http://localhost:${PORT}`);
-});
+  const out = makeOut(req);
+  send(out, 503, { error: 'Máy chủ đang bận, vui lòng thử lại' });
+  return out;
+}
+
+/** Xử lý một yêu cầu HTTP (dùng cho cả `node server.js` và Vercel) */
+async function handler(req, res) {
+  const { pathname } = new URL(req.url, 'http://localhost');
+  if (!pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
+  let body = {};
+  try { if (req.method === 'POST') body = await readBody(req); }
+  catch (e) { const o = makeOut(req); send(o, 400, { error: e.message }); return flush(res, o); }
+  try {
+    const out = await exclusive(() => runApi(req, pathname, body));
+    flush(res, out);
+  } catch (e) {
+    console.error(e);
+    db = null; dirty = false;
+    const o = makeOut(req);
+    const noStore = process.env.VERCEL && store.kind === 'file';
+    send(o, 500, { error: noStore
+      ? 'Chưa cấu hình Supabase: thêm biến môi trường SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY trên Vercel (xem DEPLOY.md)'
+      : 'Lỗi máy chủ: ' + (e.message || e) });
+    flush(res, o);
+  }
+}
+
+module.exports = handler;
+module.exports.handler = handler;
+module.exports.hashPassword = hashPassword;
+
+if (require.main === module) {
+  (async () => {
+    if (process.argv.includes('--reset')) { if (store.remove) await store.remove(); else console.log('--reset chỉ dùng cho dữ liệu dạng file'); }
+    await exclusive(async () => { await loadDb(); await commitDb(); });
+    console.log(`Dữ liệu: ${store.kind === 'supabase' ? 'Supabase' : DB_FILE}`);
+    http.createServer(handler).listen(PORT, () => console.log(`Gia Phả Làng đang chạy: http://localhost:${PORT}`));
+  })().catch(e => { console.error('Không khởi động được:', e.message); process.exit(1); });
+}
