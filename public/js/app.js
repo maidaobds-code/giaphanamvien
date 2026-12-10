@@ -262,6 +262,23 @@ const VIEWS = {
   account: ['Tài khoản', viewAccount]
 };
 
+/* Biểu tượng nét (SVG) cho thanh điều hướng dưới đáy trên điện thoại */
+const ICONS = {
+  tree: '<path d="M12 21v-6M12 15c-4 0-7-2.5-7-6a4 4 0 0 1 3-3.9A4.5 4.5 0 0 1 12 3a4.5 4.5 0 0 1 4 2.1A4 4 0 0 1 19 9c0 3.5-3 6-7 6zM9 21h6"/>',
+  clans: '<path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6M3 10l9-7 9 7"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  rel: '<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M2 20c0-3 2.2-5 5-5s5 2 5 5M12 20c0-3 2.2-5 5-5s5 2 5 5"/>',
+  pending: '<path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/>',
+  print: '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
+};
+const icon = k => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ''}</svg>`;
+/** Mục chính trên thanh dưới đáy (điện thoại); các mục còn lại nằm trong "Thêm" */
+const TAB_MAIN = ['tree', 'clans', 'rel', 'pending'];
+
 function pendingForMe() {
   return (S.registrations || []).filter(u => u.status === 'pending').length + S.proposals.filter(p => p.status === 'pending' && p.proposerId !== S.me.id && (canApprove(p) || !p.votes.some(v => v.userId === S.me.id))).length;
 }
@@ -272,7 +289,9 @@ function renderShell() {
     <div class="brand"><img class="logo-img" src="/img/logo.svg" alt="Logo"><div><b>Gia phả ${esc(S.settings.tenLang || '')}</b><span>${clans().filter(c => c.roots.length).length} dòng họ · ${S.persons.length} người</span></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="userbox"><span class="uname">👤 ${esc(S.me.fullName)}${S.me.isAdmin ? ' · Quản trị' : ''}</span><button class="btn sm" id="logout">Đăng xuất</button></div>
-  </header><main id="main"></main>`;
+  </header><main id="main"></main>
+  <nav class="tabbar" id="tabbar"></nav>
+  <div class="sheet-bg hidden" id="more-bg"><div class="sheet" id="more-sheet"></div></div>`;
   $('#logout').onclick = async () => { await api('/api/logout', {}); S.me = null; renderAuth(); };
   // chiều cao thanh trên cùng thay đổi khi menu xuống hàng -> cây gia phả lấp đầy phần còn lại
   syncTopH(); new ResizeObserver(syncTopH).observe($('.topbar'));
@@ -284,6 +303,27 @@ function renderNav(cur) {
   $('#nav').innerHTML = Object.entries(VIEWS).map(([k, [label]]) =>
     `<button data-v="${k}" class="${k === cur ? 'active' : ''}">${label}${k === 'pending' && n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $$('#nav button').forEach(b => b.onclick = () => { location.hash = b.dataset.v; });
+  // điện thoại: thanh dưới đáy
+  const short = { tree: 'Cây', clans: 'Dòng họ', rel: 'Quan hệ', pending: 'Duyệt' };
+  const inMore = !TAB_MAIN.includes(cur);
+  $('#tabbar').innerHTML = TAB_MAIN.map(k => `<button data-v="${k}" class="${k === cur ? 'active' : ''}">${icon(k)}${k === 'pending' && n ? `<span class="badge">${n}</span>` : ''}<span>${short[k]}</span></button>`).join('')
+    + `<button id="tab-more" class="${inMore ? 'active' : ''}">${icon('more')}<span>${inMore ? esc(VIEWS[cur][0]) : 'Thêm'}</span></button>`;
+  $$('#tabbar [data-v]').forEach(b => b.onclick = () => { location.hash = b.dataset.v; });
+  $('#tab-more').onclick = openMore;
+}
+function openMore() {
+  const cur = (location.hash || '#tree').slice(1);
+  $('#more-sheet').innerHTML = `<div class="sheet-handle"></div>
+    <div class="sheet-user">${icon('account')}<div><b>${esc(S.me.fullName)}</b><span>@${esc(S.me.username)}${S.me.isAdmin ? ' · Quản trị' : ''}</span></div></div>
+    ${Object.entries(VIEWS).filter(([k]) => !TAB_MAIN.includes(k)).map(([k, [label]]) =>
+      `<button class="sheet-item ${k === cur ? 'active' : ''}" data-v="${k}">${icon(k)}<span>${label}</span></button>`).join('')}
+    <button class="sheet-item danger" id="more-logout">${icon('logout')}<span>Đăng xuất</span></button>`;
+  const bg = $('#more-bg');
+  bg.classList.remove('hidden');
+  const close = () => bg.classList.add('hidden');
+  bg.onclick = e => { if (e.target === bg) close(); };
+  $$('#more-sheet [data-v]').forEach(b => b.onclick = () => { close(); location.hash = b.dataset.v; });
+  $('#more-logout').onclick = () => { close(); $('#logout').click(); };
 }
 
 /** Chiều cao thanh trên cùng (thay đổi khi menu xuống hàng) -> vùng cây gia phả lấp đầy phần còn lại */
@@ -430,17 +470,18 @@ function viewTree(main) {
   main.innerHTML = `<div class="tree-wrap">
     <div class="tree-stage" id="stage">
       <div class="tree-toolbar">
-        <div class="group"><input type="search" id="t-search" list="dl-people" placeholder="🔍 Tìm tên trong cây…">
-          <datalist id="dl-people">${sortedPersons().map(p => `<option value="${esc(plabel(p))}">`).join('')}</datalist></div>
-        <div class="group"><span class="small muted">Dòng họ</span><select id="t-clan">${clanOptions(S.tree.clan)}</select></div>
-        <div class="group"><span class="small muted">Xưng hô theo</span><select id="t-viewer">${viewerOpts}</select></div>
-        <div class="group"><button class="btn sm icon" id="z-out" title="Thu nhỏ">−</button><button class="btn sm icon" id="z-in" title="Phóng to">+</button><button class="btn sm" id="z-fit">Vừa màn hình</button>
+        <div class="group g-search"><input type="search" id="t-search" list="dl-people" placeholder="🔍 Tìm tên trong cây…">
+          <datalist id="dl-people">${sortedPersons().map(p => `<option value="${esc(plabel(p))}">`).join('')}</datalist>
+          <button class="btn sm t-more" id="t-more" title="Bộ lọc">⚙ Lọc${S.tree.clan || S.viewerId ? '<i class="t-dot"></i>' : ''}</button></div>
+        <div class="group g-opt"><span class="small muted">Dòng họ</span><select id="t-clan">${clanOptions(S.tree.clan)}</select></div>
+        <div class="group g-opt"><span class="small muted">Xưng hô theo</span><select id="t-viewer">${viewerOpts}</select></div>
+        <div class="group g-zoom"><button class="btn sm icon" id="z-out" title="Thu nhỏ">−</button><button class="btn sm icon" id="z-in" title="Phóng to">+</button><button class="btn sm" id="z-fit" title="Vừa màn hình"><span class="z-fit-l">Vừa màn hình</span><span class="z-fit-s">⤢</span></button>
           ${S.tree.highlight ? '<button class="btn sm" id="z-clear">Bỏ tô sáng</button>' : ''}</div>
-        <div class="group"><button class="btn sm primary" id="t-add">＋ Thêm người</button></div>
+        <div class="group g-add"><button class="btn sm primary" id="t-add">＋ Thêm người</button></div>
       </div>
       <svg id="tree-svg"><g id="vp"></g></svg>
       <div class="tree-legend"><span><i class="dot" style="background:var(--male)"></i>Nam</span><span><i class="dot" style="background:var(--female)"></i>Nữ</span>
-        <span>✿ Đã mất</span><span>♥ Vợ chồng</span><span>★ Chủ hộ</span><span class="muted">Kéo để di chuyển · cuộn để phóng to</span></div>
+        <span>✿ Đã mất</span><span>♥ Vợ chồng</span><span>★ Chủ hộ</span><span class="muted">Kéo để di chuyển · cuộn hoặc chụm hai ngón để phóng to</span></div>
     </div>
     <aside class="drawer closed" id="drawer"></aside></div>`;
 
@@ -457,9 +498,10 @@ function viewTree(main) {
   $('#t-viewer').onchange = e => { setViewer(e.target.value); drawTree(); if (S.tree.selected) openDetail(S.tree.selected); };
   $('#t-clan').onchange = e => { S.tree.clan = e.target.value; drawTree(); fitTree(); };
   $('#t-add').onclick = () => openPersonForm({ mode: 'create' });
+  $('#t-more').onclick = () => $('.tree-toolbar').classList.toggle('open');
   $('#z-in').onclick = () => zoomBy(1.25);
   $('#z-out').onclick = () => zoomBy(0.8);
-  $('#z-fit').onclick = fitTree;
+  $('#z-fit').onclick = () => fitTree(true);
   if ($('#z-clear')) $('#z-clear').onclick = () => { S.tree.highlight = null; route(); };
   $('#t-search').onchange = e => {
     const p = S.persons.find(x => plabel(x) === e.target.value) || S.persons.find(x => norm(x.hoTen).includes(norm(e.target.value)));
@@ -483,10 +525,20 @@ function drawTree() {
   applyTransform();
 }
 function applyTransform() { const vp = $('#vp'); if (vp) vp.setAttribute('transform', `translate(${S.tree.tx},${S.tree.ty}) scale(${S.tree.k})`); }
-function fitTree() {
+/** Vừa màn hình. Trên điện thoại, nếu cả cây quá nhỏ để đọc thì mở ở cỡ đọc được, căn vào chính mình
+ *  (hoặc thủy tổ); nút ⤢ (full === true) vẫn thu cả cây vào màn hình. */
+function fitTree(full) {
   const st = $('#stage'), l = S.tree.layout; if (!st || !l) return;
-  const w = st.clientWidth - ($('#drawer:not(.closed)') && innerWidth > 800 ? 0 : 0), h = st.clientHeight;
+  const w = st.clientWidth, h = st.clientHeight;
   const k = Math.min((w - 60) / l.width, (h - 150) / l.height, 1.1);
+  if (full !== true && innerWidth <= 760 && k < 0.5 && l.nodes.length) {
+    const kk = 0.62, me = l.nodes.find(x => x.id === S.me.personId) || l.nodes.find(x => x.id === S.viewerId);
+    const n = me || l.nodes.reduce((a, b) => (a.y < b.y || (a.y === b.y && a.x < b.x)) ? a : b);
+    S.tree.k = kk;
+    S.tree.tx = w / 2 - (n.x + Tree.W / 2) * kk;
+    S.tree.ty = me ? h / 2.4 - (n.y + Tree.H / 2) * kk : 80 - n.y * kk;
+    return applyTransform();
+  }
   S.tree.k = Math.max(0.12, k);
   S.tree.tx = (w - l.width * S.tree.k) / 2;
   S.tree.ty = 80 + Math.max(0, (h - 150 - l.height * S.tree.k) / 2);
@@ -516,17 +568,30 @@ function centerOn(id) {
 function bindPanZoom() {
   const st = $('#stage');
   let down = null;
+  const pts = new Map(); let pinch = null;
+  const pinchInfo = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
   st.addEventListener('pointerdown', e => {
     if (e.target.closest('.tree-toolbar, .tree-legend, .empty')) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) { pinch = pinchInfo(); if (down) down.moved = true; return; }
     down = { x: e.clientX, y: e.clientY, tx: S.tree.tx, ty: S.tree.ty, moved: false, target: e.target, id: e.pointerId };
   });
   st.addEventListener('pointermove', e => {
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size === 2) {
+      const n = pinchInfo(), r = st.getBoundingClientRect();
+      if (pinch.d > 0) zoomBy(n.d / pinch.d, n.x - r.left, n.y - r.top);
+      S.tree.tx += n.x - pinch.x; S.tree.ty += n.y - pinch.y; applyTransform();
+      pinch = n; return;
+    }
     if (!down || e.pointerId !== down.id) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     if (!down.moved && Math.hypot(dx, dy) > 4) { down.moved = true; st.classList.add('dragging'); st.setPointerCapture(e.pointerId); }
     if (down.moved) { S.tree.tx = down.tx + dx; S.tree.ty = down.ty + dy; applyTransform(); }
   });
-  const up = () => {
+  const up = e => {
+    pts.delete(e.pointerId);
+    if (pinch) { if (pts.size < 2) pinch = null; down = null; st.classList.remove('dragging'); return; }
     if (!down) return;
     if (!down.moved) {
       const c = down.target.closest && down.target.closest('.card');
@@ -786,9 +851,9 @@ function viewList(main) {
         <select id="l-clan">${clanOptions(S.list.clan)}</select>
         <select id="l-ho"><option value="">Mọi hộ</option>${hhs.map(h => `<option>${esc(h.name)}</option>`).join('')}</select>
         <select id="l-sort"><option value="gen">Xếp theo đời & tuổi</option><option value="clan">Xếp theo dòng họ</option><option value="ho">Xếp theo hộ gia đình</option><option value="age">Tuổi (lớn → nhỏ)</option><option value="name">Tên A → Z</option></select>
-        <span style="display:flex;align-items:center;gap:6px" class="small muted">Xưng hô theo <select id="l-viewer" style="width:auto">${personOptions(S.viewerId, null, '— Không —')}</select></span>
+        <span class="small muted f-viewer">Xưng hô theo <select id="l-viewer">${personOptions(S.viewerId, null, '— Không —')}</select></span>
       </div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Họ tên</th><th>Họ</th><th>Năm sinh</th><th>Tuổi</th><th>Đời</th><th>Cha / Mẹ</th><th>Hộ</th><th>Quan hệ với người xưng hô</th><th>Gọi là</th></tr></thead>
+      <div class="tbl-wrap"><table class="tbl m-cards"><thead><tr><th>Họ tên</th><th>Họ</th><th>Năm sinh</th><th>Tuổi</th><th>Đời</th><th>Cha / Mẹ</th><th>Hộ</th><th>Quan hệ với người xưng hô</th><th>Gọi là</th></tr></thead>
       <tbody id="l-body"></tbody></table></div>
     </div>`;
   ['gender', 'life', 'ho', 'clan', 'sort'].forEach(k => { $('#l-' + k).value = S.list[k]; $('#l-' + k).onchange = e => { S.list[k] = e.target.value; drawList(); }; });
@@ -829,10 +894,10 @@ function drawList() {
       else { const r = Kin.relation(viewer, p.id); rel = esc(r.bOfA.label); call = `<b style="color:var(--red)">${esc(r.bOfA.call)}</b>`; }
     }
     html += `<tr class="click" data-id="${esc(p.id)}">
-      <td><div class="name-cell">${avatar(p)}<div>${esc(p.hoTen)}${p.laChuHo ? ' <span class="chip yellow">★ Chủ hộ</span>' : ''}<div class="small muted">${p.gioiTinh === 'nam' ? 'Nam' : 'Nữ'}${p.ngayMat ? ' · đã mất ' + esc(fmtDate(p.ngayMat)) : ''}</div></div></div></td>
-      <td>${esc(clanTitle(clanOf(p.id)).replace(/^Họ /, ''))}</td><td>${esc(fmtDate(p.ngaySinh)) || '—'}</td><td>${esc(ageText(p)) || '—'}</td><td>${S.gens.get(p.id) || ''}</td>
-      <td class="small">${p.fatherId ? esc(P(p.fatherId)?.hoTen || '') : ''}${p.fatherId && p.motherId ? '<br>' : ''}${p.motherId ? esc(P(p.motherId)?.hoTen || '') : ''}</td>
-      <td class="small">${esc(p.hoGiaDinh)}</td><td class="small">${rel}</td><td>${call}</td></tr>`;
+      <td class="td-main"><div class="name-cell">${avatar(p)}<div>${esc(p.hoTen)}${p.laChuHo ? ' <span class="chip yellow">★ Chủ hộ</span>' : ''}<div class="small muted">${p.gioiTinh === 'nam' ? 'Nam' : 'Nữ'}${p.ngayMat ? ' · đã mất ' + esc(fmtDate(p.ngayMat)) : ''}</div></div></div></td>
+      <td data-label="Họ">${esc(clanTitle(clanOf(p.id)).replace(/^Họ /, ''))}</td><td data-label="Năm sinh">${esc(fmtDate(p.ngaySinh)) || '—'}</td><td data-label="Tuổi">${esc(ageText(p)) || '—'}</td><td data-label="Đời">${S.gens.get(p.id) || ''}</td>
+      <td class="small" data-label="Cha / mẹ">${p.fatherId ? esc(P(p.fatherId)?.hoTen || '') : ''}${p.fatherId && p.motherId ? '<br>' : ''}${p.motherId ? esc(P(p.motherId)?.hoTen || '') : ''}</td>
+      <td class="small" data-label="Hộ">${esc(p.hoGiaDinh)}</td><td class="small" data-label="Quan hệ">${rel}</td><td data-label="Gọi là">${call}</td></tr>`;
   }
   $('#l-body').innerHTML = html || '<tr><td colspan="9" class="empty">Không có ai phù hợp</td></tr>';
   $$('#l-body tr.click').forEach(tr => tr.onclick = () => { S.tree.focus = tr.dataset.id; location.hash = 'tree'; });
@@ -1348,7 +1413,7 @@ function viewAccount(main) {
           <div><span class="chip red">Phê duyệt họ …</span> (chủ gia phả) — sửa đổi liên quan tới dòng họ đó <b>chỉ hiển thị khi người này duyệt</b>. Mỗi dòng họ có một người phê duyệt; giao cho người khác sẽ thay người cũ.</div>
         </div>
         <div class="filters"><input type="search" id="r-q" placeholder="Tìm thành viên theo tên…"><label class="small" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="r-only"> Chỉ người có quyền</label></div>
-        <div class="tbl-wrap"><table class="tbl role-tbl">
+        <div class="tbl-wrap"><table class="tbl role-tbl m-cards">
         <thead><tr><th>Thành viên</th><th>Trong gia phả</th><th>Quản trị</th><th>Quyền phê duyệt (chủ gia phả)</th></tr></thead><tbody id="r-body"></tbody></table></div>
         <div class="panel-sub"><h4>Người phê duyệt của từng dòng họ</h4><div class="owner-grid">
         ${clans().filter(c => c.roots.length).map(c => {
@@ -1387,10 +1452,10 @@ function drawRoles() {
     const owned = ownedClans(u.id).filter(c => main.some(x => x.name === c));
     const free = main.filter(c => !owned.includes(c.name));
     return `<tr>
-      <td><b>${esc(u.fullName)}</b>${u.id === S.me.id ? ' <span class="chip">bạn</span>' : ''}<div class="small muted">@${esc(u.username)}</div></td>
-      <td>${u.personId && P(u.personId) ? personChip(u.personId) : '<span class="muted small">Chưa liên kết</span>'}</td>
-      <td><label class="switch" title="${u.isAdmin ? 'Bỏ quyền quản trị' : 'Cấp quyền quản trị'}"><input type="checkbox" data-admin="${esc(u.id)}" ${u.isAdmin ? 'checked' : ''}><span></span></label></td>
-      <td><div class="own-chips">${owned.map(c => `<span class="chip red">${esc(clanTitle(c))}<button type="button" data-unown="${esc(c)}" title="Bỏ quyền phê duyệt">✕</button></span>`).join('')}
+      <td class="td-main"><b>${esc(u.fullName)}</b>${u.id === S.me.id ? ' <span class="chip">bạn</span>' : ''}<div class="small muted">@${esc(u.username)}</div></td>
+      <td data-label="Trong gia phả">${u.personId && P(u.personId) ? personChip(u.personId) : '<span class="muted small">Chưa liên kết</span>'}</td>
+      <td data-label="Quản trị"><label class="switch" title="${u.isAdmin ? 'Bỏ quyền quản trị' : 'Cấp quyền quản trị'}"><input type="checkbox" data-admin="${esc(u.id)}" ${u.isAdmin ? 'checked' : ''}><span></span></label></td>
+      <td data-label="Phê duyệt"><div class="own-chips">${owned.map(c => `<span class="chip red">${esc(clanTitle(c))}<button type="button" data-unown="${esc(c)}" title="Bỏ quyền phê duyệt">✕</button></span>`).join('')}
         ${free.length ? `<select class="own-add" data-uid="${esc(u.id)}"><option value="">＋ Giao phê duyệt…</option>
           ${free.map(c => { const o = S.users.find(x => x.id === S.clanOwners[c.name]); return `<option value="${esc(c.name)}">${esc(clanTitle(c.name))}${o ? ' (thay ' + esc(o.fullName) + ')' : ''}</option>`; }).join('')}</select>` : ''}</div></td></tr>`;
   }).join('') || '<tr><td colspan="4" class="empty">Không có thành viên phù hợp</td></tr>';
