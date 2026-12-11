@@ -373,7 +373,38 @@ function openPersonForm({ mode, person = null, preset = {}, title, manual = fals
   const v = Object.assign({ hoTen: '', gioiTinh: 'nam', ngaySinh: '', ngayMat: '', conThu: '', fatherId: '', motherId: '', spouseIds: [],
     hoGiaDinh: '', laChuHo: false, queQuan: tenLang(), ngheNghiep: '', diaChi: '', ghiChu: '' }, person || {}, preset);
   let spouses = [...(v.spouseIds || [])];
+  let newSpouses = [];
   const childIds = preset.childIds || [];
+  // ô chọn người: chọn trong danh sách hoặc gõ tên người chưa có
+  const notMe = p => !person || p.id !== person.id;
+  const pickOpts = filter => {
+    const seen = new Map();
+    return sortedPersons(filter).map(p => {
+      let label = plabel(p);
+      const n = (seen.get(label) || 0) + 1; seen.set(label, n);
+      if (n > 1) label += ` #${n}`;
+      return { id: p.id, label, name: p.hoTen };
+    });
+  };
+  const faOpts = pickOpts(p => p.gioiTinh === 'nam' && notMe(p));
+  const moOpts = pickOpts(p => p.gioiTinh === 'nu' && notMe(p));
+  const spOpts = pickOpts(notMe);
+  const labelOf = (opts, id) => (id && opts.find(o => o.id === id)?.label) || '';
+  const dlOpts = opts => opts.map(o => `<option value="${esc(o.label)}">`).join('');
+  const clean = t => String(t || '').trim().replace(/\s+/g, ' ');
+  /** {} trống · {id} người có sẵn · {name} người mới · {many} trùng tên nhiều người */
+  const resolvePick = (opts, text) => {
+    const t = clean(text);
+    if (!t) return {};
+    const k = norm(t);
+    const byLabel = opts.find(o => norm(o.label) === k);
+    if (byLabel) return { id: byLabel.id };
+    const byName = opts.filter(o => norm(o.name) === k);
+    if (byName.length === 1) return { id: byName[0].id };
+    if (byName.length > 1) return { many: true };
+    return { name: t };
+  };
+  const pickHint = r => r.id ? '✓ Có trong gia phả' : r.many ? '⚠ Nhiều người trùng tên — hãy chọn trong danh sách' : r.name ? '＋ Chưa có — sẽ thêm người mới' : '';
   const hhs = households();
   // tách họ và tên; con mới mặc định theo họ cha
   let ho = '', ten = '';
@@ -395,17 +426,17 @@ function openPersonForm({ mode, person = null, preset = {}, title, manual = fals
       <label class="f">Ngày mất (nếu có)<input type="text" name="ngayMat" value="${esc(v.ngayMat)}" placeholder="YYYY hoặc YYYY-MM-DD"></label>
       <label class="f">Là con thứ mấy<input type="number" name="conThu" min="1" max="49" value="${esc(v.conThu ?? '')}" placeholder="1, 2, 3…"></label>
     </div>
-    ${manual ? `<div class="grid2">
-      <label class="f">Họ tên cha<input type="text" name="newFather" placeholder="vd: Nguyễn Văn Bình (để trống nếu không biết)"></label>
-      <label class="f">Họ tên mẹ<input type="text" name="newMother" placeholder="vd: Đỗ Thị Cúc (để trống nếu không biết)"></label>
+    <div class="grid2">
+      <label class="f">Cha<input type="text" name="faTxt" list="dl-fa" value="${esc(labelOf(faOpts, v.fatherId))}" placeholder="Chọn hoặc gõ tên cha" autocomplete="off">
+        <span class="small muted" id="fa-hint"></span><datalist id="dl-fa">${dlOpts(faOpts)}</datalist></label>
+      <label class="f">Mẹ<input type="text" name="moTxt" list="dl-mo" value="${esc(labelOf(moOpts, v.motherId))}" placeholder="Chọn hoặc gõ tên mẹ" autocomplete="off">
+        <span class="small muted" id="mo-hint"></span><datalist id="dl-mo">${dlOpts(moOpts)}</datalist></label>
     </div>
-    <label class="f">Họ tên vợ / chồng<input type="text" name="newSpouses" placeholder="vd: Trần Thị Mai — nhiều người thì cách nhau dấu phẩy"></label>
-    <div class="small muted" style="margin:-4px 0 6px">Tên nhập ở đây sẽ được thêm vào gia phả cùng lúc. Nếu nhập tên cha, người cha sẽ là thủy tổ của dòng họ.</div>` : `<div class="grid2">
-      <label class="f">Cha<select name="fatherId">${personOptions(v.fatherId, p => p.gioiTinh === 'nam' && (!person || p.id !== person.id))}</select></label>
-      <label class="f">Mẹ<select name="motherId">${personOptions(v.motherId, p => p.gioiTinh === 'nu' && (!person || p.id !== person.id))}</select></label>
-    </div>
-    <label class="f">Vợ / chồng<div id="sp-chips"></div>
-      <select id="sp-add">${personOptions('', p => !person || p.id !== person.id, '+ Thêm vợ/chồng…')}</select></label>`}
+    <div class="f">Vợ / chồng<div id="sp-chips"></div>
+      <div style="display:flex;gap:6px"><input type="text" id="sp-txt" list="dl-sp" placeholder="Chọn hoặc gõ tên vợ / chồng rồi bấm Thêm" autocomplete="off" style="flex:1">
+        <button type="button" class="btn" id="sp-btn">Thêm</button></div>
+      <span class="small muted" id="sp-hint"></span><datalist id="dl-sp">${dlOpts(spOpts)}</datalist></div>
+    <div class="small muted" style="margin:-4px 0 6px">Chọn người có sẵn trong danh sách, hoặc gõ họ tên nếu chưa có — người mới sẽ được thêm vào gia phả cùng lúc.${manual ? ' Nếu nhập tên cha, người cha sẽ là thủy tổ của dòng họ.' : ''}</div>
     <div class="grid2">
       <label class="f">Hộ gia đình<input type="text" name="hoGiaDinh" list="dl-ho" value="${esc(v.hoGiaDinh)}" placeholder="vd: Hộ Nguyễn Văn A">
         <datalist id="dl-ho">${hhs.map(h => `<option value="${esc(h.name)}">`).join('')}</datalist></label>
@@ -426,11 +457,33 @@ function openPersonForm({ mode, person = null, preset = {}, title, manual = fals
     foot: `<button class="btn" data-close>Hủy</button><button class="btn primary" id="pf-save">${mode === 'create' ? 'Gửi đề xuất thêm' : 'Gửi đề xuất sửa'}</button>`,
     onMount: (el, close) => {
       const drawChips = () => {
-        if (manual) return;
-        $('#sp-chips', el).innerHTML = spouses.length ? spouses.map(id => `<span class="chip ${P(id)?.gioiTinh === 'nam' ? 'm' : 'f'}">${esc(plabel(P(id)))}<button type="button" data-rm="${esc(id)}">✕</button></span>`).join('') : '<span class="muted small">Chưa có</span>';
+        $('#sp-chips', el).innerHTML = spouses.length || newSpouses.length
+          ? spouses.map(id => `<span class="chip ${P(id)?.gioiTinh === 'nam' ? 'm' : 'f'}">${esc(plabel(P(id)))}<button type="button" data-rm="${esc(id)}">✕</button></span>`).join('')
+            + newSpouses.map((n, i) => `<span class="chip" title="Người mới, sẽ được thêm vào gia phả">${esc(n)} <i class="small muted">(mới)</i><button type="button" data-rmn="${i}">✕</button></span>`).join('')
+          : '<span class="muted small">Chưa có</span>';
         $$('[data-rm]', el).forEach(b => b.onclick = () => { spouses = spouses.filter(x => x !== b.dataset.rm); drawChips(); });
+        $$('[data-rmn]', el).forEach(b => b.onclick = () => { newSpouses.splice(+b.dataset.rmn, 1); drawChips(); });
       };
       drawChips();
+      const bindHint = (inp, opts, hint) => { const f = () => { hint.textContent = pickHint(resolvePick(opts, inp.value)); }; inp.addEventListener('input', f); f(); };
+      bindHint(el.querySelector('[name="faTxt"]'), faOpts, $('#fa-hint', el));
+      bindHint(el.querySelector('[name="moTxt"]'), moOpts, $('#mo-hint', el));
+      const spTxt = $('#sp-txt', el);
+      bindHint(spTxt, spOpts, $('#sp-hint', el));
+      /** thêm vợ / chồng từ ô gõ; trả về lỗi nếu có */
+      const addSpouse = () => {
+        const r = resolvePick(spOpts, spTxt.value);
+        if (r.many) return 'Vợ / chồng: nhiều người trùng tên — hãy chọn trong danh sách';
+        if (r.id && !spouses.includes(r.id)) spouses.push(r.id);
+        if (r.name && !newSpouses.some(n => norm(n) === norm(r.name))) newSpouses.push(r.name);
+        spTxt.value = ''; $('#sp-hint', el).textContent = '';
+        drawChips();
+        return '';
+      };
+      $('#sp-btn', el).onclick = () => { $('#pf-err', el).textContent = addSpouse(); };
+      spTxt.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pf-err', el).textContent = addSpouse(); } });
+      // chọn từ danh sách gợi ý thì thêm luôn
+      spTxt.addEventListener('change', () => { if (resolvePick(spOpts, spTxt.value).id) addSpouse(); });
       const hoInp = el.querySelector('[name="ho"]');
       const showHan = () => {
         const h = hoInp.value.trim();
@@ -440,29 +493,29 @@ function openPersonForm({ mode, person = null, preset = {}, title, manual = fals
         $('#ho-new-name', el).textContent = h;
       };
       hoInp.addEventListener('input', showHan); showHan();
-      if (!manual) $('#sp-add', el).onchange = e => { const id = e.target.value; if (id && !spouses.includes(id)) spouses.push(id); e.target.value = ''; drawChips(); };
       $('#pf-save', el).onclick = async () => {
         const g = n => el.querySelector(`[name="${n}"]`);
         const hoRaw = g('ho').value.trim();
         if (!hoRaw || /\s/.test(hoRaw)) { $('#pf-err', el).textContent = 'Họ phải là một từ, ví dụ: Nguyễn'; return; }
         const hoVal = hoRaw.charAt(0).toUpperCase() + hoRaw.slice(1).toLowerCase();
         if (!g('ten').value.trim()) { $('#pf-err', el).textContent = 'Nhập tên đệm và tên'; return; }
+        const fa = resolvePick(faOpts, g('faTxt').value), mo = resolvePick(moOpts, g('moTxt').value);
+        if (fa.many || mo.many) { $('#pf-err', el).textContent = `${fa.many ? 'Cha' : 'Mẹ'}: nhiều người trùng tên — hãy chọn trong danh sách`; return; }
+        if (spTxt.value.trim()) { const er = addSpouse(); if (er) { $('#pf-err', el).textContent = er; return; } }
         if (!Surnames.known(hoVal)) {
           try { await api('/api/surnames', { name: hoVal, han: g('hoHan').value.trim() }); }
           catch (e) { $('#pf-err', el).textContent = e.message; return; }
         }
         const data = {
           hoTen: `${hoVal} ${g('ten').value.trim().replace(/\s+/g, ' ')}`, gioiTinh: g('gioiTinh').value, ngaySinh: g('ngaySinh').value, ngayMat: g('ngayMat').value,
-          conThu: g('conThu').value, fatherId: manual ? null : g('fatherId').value || null, motherId: manual ? null : g('motherId').value || null, spouseIds: manual ? [] : spouses,
+          conThu: g('conThu').value, fatherId: fa.id || null, motherId: mo.id || null, spouseIds: spouses,
           hoGiaDinh: g('hoGiaDinh').value, laChuHo: g('laChuHo').checked, queQuan: g('queQuan').value, ngheNghiep: g('ngheNghiep').value,
           diaChi: g('diaChi').value, ghiChu: g('ghiChu').value
         };
         if (childIds.length) data.childIds = childIds;
-        if (manual) {
-          const nm = x => x.trim().replace(/\s+/g, ' ');
-          data.newFather = nm(g('newFather').value); data.newMother = nm(g('newMother').value);
-          data.newSpouses = g('newSpouses').value.split(/[,;\n]/).map(nm).filter(Boolean);
-        }
+        if (fa.name) data.newFather = fa.name;
+        if (mo.name) data.newMother = mo.name;
+        if (newSpouses.length) data.newSpouses = newSpouses;
         try {
           $('#pf-save', el).disabled = true;
           const pr = await submitProposal(mode === 'create' ? { type: 'create', data, note: g('note').value } : { type: 'update', personId: person.id, data, note: g('note').value });

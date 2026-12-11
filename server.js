@@ -349,20 +349,7 @@ function applyProposal(pr) {
     const kids = Array.isArray(pr.data.childIds) ? pr.data.childIds : [];
     const field = p.gioiTinh === 'nam' ? 'fatherId' : 'motherId';
     for (const k of kids) { const c = personById(k); if (c && !c[field]) { c[field] = p.id; c.updatedAt = now(); } }
-    // cha, mẹ, vợ / chồng nhập tay: tạo người mới và nối quan hệ
-    const blank = (hoTen, gioiTinh) => {
-      const x = { id: newId('p'), hoTen, gioiTinh, ngaySinh: '', ngayMat: '', conThu: null, fatherId: null, motherId: null,
-        spouseIds: [], hoGiaDinh: '', laChuHo: false, queQuan: '', ngheNghiep: '', diaChi: '', ghiChu: '', createdAt: now(), updatedAt: now() };
-      db.persons.push(x);
-      return x;
-    };
-    const fa = pr.data.newFather && !p.fatherId ? blank(pr.data.newFather, 'nam') : null;
-    const mo = pr.data.newMother && !p.motherId ? blank(pr.data.newMother, 'nu') : null;
-    if (fa) p.fatherId = fa.id;
-    if (mo) p.motherId = mo.id;
-    if (fa && mo) setSpouses(fa, [mo.id]);
-    const newSp = (Array.isArray(pr.data.newSpouses) ? pr.data.newSpouses : []).map(n => blank(n, p.gioiTinh === 'nam' ? 'nu' : 'nam').id);
-    if (newSp.length) setSpouses(p, [...(p.spouseIds || []), ...newSp]);
+    applyNewRelatives(p, pr.data);
     pr.personId = p.id;
   } else if (pr.type === 'update') {
     const p = personById(pr.personId);
@@ -370,6 +357,7 @@ function applyProposal(pr) {
     const d = sanitizePerson(pr.data, p.id);
     if ('spouseIds' in d) { setSpouses(p, d.spouseIds); delete d.spouseIds; }
     Object.assign(p, d);
+    applyNewRelatives(p, pr.data);
     p.updatedAt = now();
   } else if (pr.type === 'delete') {
     const p = personById(pr.personId);
@@ -410,6 +398,35 @@ function evaluate(pr) {
   return decide(pr, 'approved', `Được ${auth.authorityLabel || 'chủ gia phả'} ${auth.userName} duyệt`);
 }
 
+/** Cha, mẹ, vợ / chồng gõ tên (chưa có trong gia phả): đọc từ dữ liệu gửi lên */
+function readNewRelatives(src, d) {
+  const nm = v => cleanStr(v, 100).replace(/\s+/g, ' ');
+  const out = {};
+  if (nm(src.newFather) && !d.fatherId) out.newFather = nm(src.newFather);
+  if (nm(src.newMother) && !d.motherId) out.newMother = nm(src.newMother);
+  const sps = Array.isArray(src.newSpouses) ? [...new Set(src.newSpouses.map(nm).filter(Boolean))].slice(0, 6) : [];
+  if (sps.length) out.newSpouses = sps;
+  return out;
+}
+/** Tạo người mới cho cha, mẹ, vợ / chồng gõ tên và nối quan hệ với p */
+function applyNewRelatives(p, data) {
+  const blank = (hoTen, gioiTinh) => {
+    const x = { id: newId('p'), hoTen, gioiTinh, ngaySinh: '', ngayMat: '', conThu: null, fatherId: null, motherId: null,
+      spouseIds: [], hoGiaDinh: '', laChuHo: false, queQuan: '', ngheNghiep: '', diaChi: '', ghiChu: '', createdAt: now(), updatedAt: now() };
+    db.persons.push(x);
+    return x;
+  };
+  const fa = data.newFather && !p.fatherId ? blank(data.newFather, 'nam') : null;
+  const mo = data.newMother && !p.motherId ? blank(data.newMother, 'nu') : null;
+  if (fa) p.fatherId = fa.id;
+  if (mo) p.motherId = mo.id;
+  // cha mẹ là vợ chồng của nhau (khi cả hai cùng có)
+  const F = personById(p.fatherId), M = personById(p.motherId);
+  if ((fa || mo) && F && M && !(F.spouseIds || []).includes(M.id)) setSpouses(F, [...(F.spouseIds || []), M.id]);
+  const newSp = (Array.isArray(data.newSpouses) ? data.newSpouses : []).map(n => blank(n, p.gioiTinh === 'nam' ? 'nu' : 'nam').id);
+  if (newSp.length) setSpouses(p, [...(p.spouseIds || []), ...newSp]);
+}
+
 function createProposal(user, body) {
   const type = body.type;
   if (!['create', 'update', 'delete', 'link'].includes(type)) throw new Error('Loại đề xuất không hợp lệ');
@@ -433,13 +450,8 @@ function createProposal(user, body) {
       }
       d.childIds = kids;
     }
-    // Thêm dòng họ mới: cha, mẹ, vợ / chồng nhập tay bằng tên -> tạo người mới khi được duyệt
-    const nm = v => cleanStr(v, 100).replace(/\s+/g, ' ');
-    const src = body.data || {};
-    if (nm(src.newFather) && !d.fatherId) d.newFather = nm(src.newFather);
-    if (nm(src.newMother) && !d.motherId) d.newMother = nm(src.newMother);
-    const sps = Array.isArray(src.newSpouses) ? src.newSpouses.map(nm).filter(Boolean).slice(0, 6) : [];
-    if (sps.length) d.newSpouses = sps;
+    // cha, mẹ, vợ / chồng gõ tên -> tạo người mới khi được duyệt
+    Object.assign(d, readNewRelatives(body.data || {}, d));
     pr.data = d;
   } else {
     const p = personById(body.personId);
@@ -452,6 +464,8 @@ function createProposal(user, body) {
       for (const k of Object.keys(d)) {
         if (JSON.stringify(d[k] ?? null) !== JSON.stringify(p[k] ?? null)) { changed[k] = d[k]; before[k] = p[k] ?? null; }
       }
+      const fatherAfter = 'fatherId' in d ? d.fatherId : p.fatherId, motherAfter = 'motherId' in d ? d.motherId : p.motherId;
+      for (const [k, val] of Object.entries(readNewRelatives(body.data || {}, { fatherId: fatherAfter, motherId: motherAfter }))) { changed[k] = val; before[k] = null; }
       if (!Object.keys(changed).length) throw new Error('Không có thay đổi nào');
       pr.data = changed; pr.before = before;
     } else if (type === 'delete') {
