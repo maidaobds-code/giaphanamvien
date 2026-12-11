@@ -780,6 +780,38 @@ async function handleApiAuthed(req, res, pathname, body, user, method) {
     saveDb();
     return send(res, 200, { clanMerge: db.clanMerge });
   }
+  // Quản trị xóa hẳn một dòng họ: mọi người thuộc dòng đó, cùng dâu / rể không còn liên hệ nào khác
+  if (pathname === '/api/clan-delete' && method === 'POST') {
+    if (!user.isAdmin) return send(res, 403, { error: 'Chỉ quản trị được xóa dòng họ' });
+    const clan = cleanStr(body.clan, 60);
+    if (!isClanKey(clan)) return send(res, 400, { error: 'Không tìm thấy dòng họ' });
+    const title = clanName(clan);
+    const del = new Set(db.persons.filter(x => clanOf(x.id) === clan).map(x => x.id));
+    // dâu / rể của dòng này: xóa luôn nếu sau khi xóa không còn bố mẹ, con, vợ / chồng nào khác
+    const alive = id => personById(id) && !del.has(id);
+    for (const id of [...del]) for (const sid of personById(id).spouseIds || []) {
+      const sp = personById(sid);
+      if (!sp || del.has(sid)) continue;
+      const hasOther = alive(sp.fatherId) || alive(sp.motherId) ||
+        (sp.spouseIds || []).some(alive) || db.persons.some(c => !del.has(c.id) && (c.fatherId === sid || c.motherId === sid));
+      if (!hasOther) del.add(sid);
+    }
+    db.persons = db.persons.filter(x => !del.has(x.id));
+    for (const x of db.persons) {
+      if (del.has(x.fatherId)) x.fatherId = null;
+      if (del.has(x.motherId)) x.motherId = null;
+      if (x.spouseIds) x.spouseIds = x.spouseIds.filter(id => !del.has(id));
+    }
+    for (const u of db.users) if (del.has(u.personId)) u.personId = null;
+    for (const f of ['clanOwners', 'clanHan', 'clanNames']) for (const k of Object.keys(db[f] || {})) if (del.has(k)) delete db[f][k];
+    for (const k of Object.keys(db.clanMerge || {})) if (del.has(k) || del.has(db.clanMerge[k])) delete db.clanMerge[k];
+    for (const pr of db.proposals) if (pr.status === 'pending' && del.has(pr.personId)) {
+      pr.status = 'cancelled'; pr.decidedAt = now(); pr.decidedReason = `Quản trị ${user.fullName} đã xóa ${title}`;
+    }
+    normalizeClanKeys();
+    saveDb();
+    return send(res, 200, { deleted: del.size });
+  }
   if (pathname === '/api/password' && method === 'POST') {
     if (!checkPassword(String(body.oldPassword || ''), user)) return send(res, 400, { error: 'Mật khẩu cũ không đúng' });
     if (String(body.newPassword || '').length < 6) return send(res, 400, { error: 'Mật khẩu mới tối thiểu 6 ký tự' });

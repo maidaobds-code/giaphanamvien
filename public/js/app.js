@@ -751,6 +751,7 @@ function viewClans(main) {
       <div class="clan-foot">
         <button class="btn sm primary" data-ctree="${esc(c.name)}">Xem cây</button>
         <button class="btn sm" data-clist="${esc(c.name)}">Danh sách</button>
+        ${S.me.isAdmin ? `<button class="btn sm danger" data-cdel="${esc(c.name)}" title="Xóa cả dòng họ khỏi gia phả">Xóa dòng họ</button>` : ''}
         <button class="btn sm gold" data-cprint="${esc(c.name)}">🖨 In gia phả họ</button>
       </div></div>`;
   };
@@ -817,6 +818,24 @@ function viewClans(main) {
     if (!confirm(`Tách chi của ${P(b.dataset.unmerge).hoTen} thành dòng họ riêng?`)) return;
     try { await api('/api/clan-merge', { root: b.dataset.unmerge, into: null }); toast('Đã tách thành dòng họ riêng', 'ok'); await refresh(); }
     catch (e) { toast(e.message, 'err'); }
+  });
+  $$('[data-cdel]', main).forEach(b => b.onclick = async () => {
+    const c = all.find(x => x.name === b.dataset.cdel);
+    if (!c) return;
+    const t = clanTitle(c.name);
+    if (!confirm(`XÓA ${t.toUpperCase()} khỏi gia phả?\n${c.members.length} người thuộc dòng họ này sẽ bị xóa, cùng dâu / rể không còn liên hệ nào khác trong gia phả. Đề xuất đang chờ liên quan sẽ bị hủy.\nKHÔNG THỂ HOÀN TÁC.`)) return;
+    const sn = clanSurname(c.name);
+    const typed = prompt(`Để chắc chắn, gõ tên họ "${sn}" rồi bấm OK:`);
+    if (typed == null) return;
+    if (norm(typed) !== norm(sn)) return toast('Tên họ không khớp, chưa xóa', 'err');
+    try {
+      const r = await api('/api/clan-delete', { clan: c.name });
+      toast(`Đã xóa ${lc(t)} (${r.deleted} người)`, 'ok');
+      if (S.tree.clan === c.name) S.tree.clan = '';
+      if (S.list.clan === c.name) S.list.clan = '';
+      if (S.print && S.print.clan === c.name) S.print.clan = '';
+      await refresh();
+    } catch (e) { toast(e.message, 'err'); }
   });
   $$('[data-goto]', main).forEach(c => c.onclick = () => { S.tree.focus = c.dataset.goto; location.hash = 'tree'; });
   $$('[data-ctree]', main).forEach(b => b.onclick = () => { S.tree.clan = b.dataset.ctree; S.tree.fitted = false; location.hash = 'tree'; });
