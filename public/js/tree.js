@@ -82,10 +82,28 @@ const Tree = (() => {
   }
 
   /**
+   * Dòng chính (dòng đích tôn): từ thủy tổ của mỗi dòng họ, nối con trai trưởng qua từng đời.
+   * Con trai trưởng = con trai ruột lớn nhất (theo "con thứ", rồi ngày / năm sinh).
+   */
+  function mainLineOf(persons) {
+    const set = new Set();
+    for (const r of findRoots(persons)) {
+      if (clanOf(r) !== r) continue; // chi đã gộp vào dòng khác
+      let cur = r, g = 0;
+      while (cur && g++ < 80) {
+        set.add(cur);
+        cur = kidsOf(cur).find(c => Kin.get(c).fatherId === cur && Kin.isMale(c));
+      }
+    }
+    return set;
+  }
+
+  /**
    * opts: { roots?, allow?(id)->bool, maxDepth?, highlight?:Set }
    */
   function build(persons, opts = {}) {
     const placed = new Set();
+    const mainLine = mainLineOf(persons);
     const allow = opts.allow || (() => true);
     const maxDepth = opts.maxDepth || 99;
 
@@ -120,7 +138,7 @@ const Tree = (() => {
       const y = u.depth * LEVEL;
       const boxX = left + (u.w - u.boxW) / 2;
       u.cx = boxX + W / 2;
-      nodes.push({ id: u.id, x: boxX, y, main: true, ref: u.ref, depth: u.depth });
+      nodes.push({ id: u.id, x: boxX, y, main: true, ref: u.ref, depth: u.depth, chinh: !u.ref && mainLine.has(u.id) });
       u.spouses.forEach((s, i) => {
         const sx = boxX + (i + 1) * (W + SP_GAP);
         const other = Kin.parents(s).length ? clanOf(s) : '';
@@ -140,7 +158,7 @@ const Tree = (() => {
     for (const r of roots) { place(r, x); x += r.w + ROOT_GAP; }
     const width = Math.max(W, x - ROOT_GAP);
     const height = maxDepthSeen * LEVEL + H;
-    return { nodes, links, couples, width, height, levels: maxDepthSeen + 1, roots };
+    return { nodes, links, couples, width, height, levels: maxDepthSeen + 1, roots, mainLine };
   }
 
   function lifeText(p) {
@@ -162,7 +180,7 @@ const Tree = (() => {
     const dead = !!p.ngayMat;
     const hl = opts.highlight && opts.highlight.has(n.id);
     const sel = opts.selected === n.id;
-    const cls = ['card', male ? 'male' : 'female', dead ? 'dead' : '', hl ? 'hl' : '', sel ? 'sel' : '', n.ref ? 'ref' : '', n.main ? '' : 'spouse'].join(' ');
+    const cls = ['card', male ? 'male' : 'female', dead ? 'dead' : '', hl ? 'hl' : '', sel ? 'sel' : '', n.ref ? 'ref' : '', n.main ? '' : 'spouse', n.chinh ? 'chinh' : ''].join(' ');
     const title = opts.titles ? opts.titles(n.id) : '';
     const nameSize = p.hoTen.length > 19 ? 12.5 : 14;
     let s = `<g class="${cls}" data-id="${esc(n.id)}" transform="translate(${n.x},${n.y})">`;
@@ -181,6 +199,11 @@ const Tree = (() => {
     if (n.ref) s += `<text class="c-ref" x="${W - 8}" y="${H - 6}" text-anchor="end">↗ xem nhánh khác</text>`;
     else if (n.other) s += `<text class="c-ref" x="${W - 8}" y="${H - 6}" text-anchor="end">↗ thuộc ${esc(clanDisplay(n.other))}</text>`;
     if (dead && theme !== 'print') s += `<text class="c-dead" x="12" y="16">✿</text>`;
+    if (n.chinh) {
+      // nhãn dòng chính phía trên thẻ
+      const lbl = p.fatherId && Kin.get(p.fatherId) ? 'ĐÍCH TÔN' : 'THỦY TỔ';
+      s += `<g class="c-badge"><rect x="${W / 2 - 38}" y="-9" width="76" height="17" rx="8.5"/><text x="${W / 2}" y="3.5" text-anchor="middle">${lbl}</text></g>`;
+    }
     s += '</g>';
     return s;
   }
@@ -195,8 +218,10 @@ const Tree = (() => {
       s += `<path class="link" d="M${minX},${l.ys} H${maxX}"/>`;
       for (const k of l.kids) {
         const hl = hlParent && opts.highlight.has(k.id);
-        s += `<path class="link${hl ? ' hl' : ''}" d="M${k.x},${l.ys} V${l.ty}"/>`;
+        const chinh = !hl && layout.mainLine && layout.mainLine.has(l.parent) && layout.mainLine.has(k.id);
+        s += `<path class="link${hl ? ' hl' : chinh ? ' chinh' : ''}" d="M${k.x},${l.ys} V${l.ty}"/>`;
         if (hl) s += `<path class="link hl" d="M${l.ox},${l.oy} V${l.ys} H${k.x}"/>`;
+        else if (chinh) s += `<path class="link chinh" d="M${l.ox},${l.oy} V${l.ys} H${k.x}"/>`;
       }
     }
     for (const c of layout.couples) {
@@ -276,7 +301,7 @@ const Tree = (() => {
     s += `<g class="legend" transform="translate(150,${fy + 40})">
       <rect class="lg-m" width="22" height="14" rx="3"/><text x="30" y="12">Nam</text>
       <rect class="lg-f" x="80" width="22" height="14" rx="3"/><text x="110" y="12">Nữ</text>
-      ${opts.highlight && opts.highlight.size ? '<rect class="lg-h" x="160" width="22" height="14" rx="3"/><text x="190" y="12">Đường quan hệ</text>' : ''}
+      ${opts.highlight && opts.highlight.size ? '<rect class="lg-h" x="160" width="22" height="14" rx="3"/><text x="190" y="12">Đường quan hệ</text>' : layout.mainLine && layout.nodes.some(n => n.chinh) ? '<rect class="lg-c" x="160" width="22" height="14" rx="3"/><text x="190" y="12">Dòng chính (đích tôn)</text>' : ''}
       <text x="0" y="40" class="lg-note">♥ vợ chồng · năm sinh – năm mất · số người: ${layout.nodes.length}</text>
     </g>
     <text class="p-date" x="${width - 270}" y="${fy + 62}" text-anchor="end">${esc(st.tenLang || '')}, ${dateStr}</text>

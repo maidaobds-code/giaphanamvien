@@ -551,7 +551,7 @@ function viewTree(main) {
       </div>
       <svg id="tree-svg"><g id="vp"></g></svg>
       <div class="tree-legend"><span><i class="dot" style="background:var(--male)"></i>Nam</span><span><i class="dot" style="background:var(--female)"></i>Nữ</span>
-        <span>✿ Đã mất</span><span>♥ Vợ chồng</span><span>★ Chủ hộ</span><span class="muted">Kéo để di chuyển · cuộn hoặc chụm hai ngón để phóng to</span></div>
+        <span><i class="lg-chinh"></i>Dòng chính (đích tôn)</span><span>✿ Đã mất</span><span>♥ Vợ chồng</span><span>★ Chủ hộ</span><span class="muted">Kéo để di chuyển · cuộn hoặc chụm hai ngón để phóng to</span></div>
     </div>
     <aside class="drawer closed" id="drawer"></aside></div>`;
 

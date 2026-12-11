@@ -153,6 +153,16 @@ main.full { max-width: none; padding: 0; }
 #tree-svg .card.sel .c-bg { stroke: var(--red); stroke-width: 3; }
 #tree-svg .link { fill: none; stroke: #b9a88f; stroke-width: 1.6; }
 #tree-svg .link.hl { stroke: #e0a100; stroke-width: 3.5; }
+/* dòng chính (đích tôn): thẻ viền vàng đậm, đường nối dày */
+#tree-svg .card.chinh .c-bg { fill: #fff8e4; stroke: #c9962a; stroke-width: 3; }
+#tree-svg .card.chinh .c-name { font-weight: 800; fill: #7a1414; }
+#tree-svg .card.chinh .c-bar { width: 8px; }
+#tree-svg .card.chinh.hl .c-bg { fill: #fff4d6; stroke: #e0a100; }
+#tree-svg .card.chinh.sel .c-bg { stroke: var(--red); }
+#tree-svg .link.chinh { stroke: #c9962a; stroke-width: 4; }
+.c-badge rect { fill: #a4161a; stroke: #f3d27a; stroke-width: 1.2; }
+.c-badge text { fill: #fff3cf; font-size: 9.5px; font-weight: 700; letter-spacing: .08em; }
+.tree-legend .lg-chinh { display: inline-block; width: 18px; height: 4px; background: #c9962a; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
 #tree-svg .couple { stroke: #d48aa8; stroke-width: 2; }
 #tree-svg .couple-icon { fill: #d1567f; font-size: 12px; }
 
@@ -269,6 +279,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .print-svg .card .c-ref { font-size: 9px; fill: #8a7357; }
 .print-svg .link { fill: none; stroke: #7a4a1f; stroke-width: 1.6; }
 .print-svg .link.hl { stroke: #a4161a; stroke-width: 3.4; }
+.print-svg .link.chinh { stroke: #b8860b; stroke-width: 4; }
+.print-svg .card.chinh .c-bg { fill: #fdf0cf; stroke: #a4161a; stroke-width: 3.4; }
+.print-svg .card.chinh .c-inner { stroke: #b8860b; opacity: .8; }
 .print-svg .couple { stroke: #a4161a; stroke-width: 1.6; }
 .print-svg .couple-icon { fill: #a4161a; font-size: 12px; }
 .print-svg .frame-outer { fill: none; stroke: #8b1a1a; stroke-width: 9; }
@@ -289,6 +302,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .print-svg .lg-m { fill: #fffdf6; stroke: #8b1a1a; stroke-width: 2; }
 .print-svg .lg-f { fill: #fffdf6; stroke: #b8860b; stroke-width: 2; }
 .print-svg .lg-h { fill: #fbe3b8; stroke: #a4161a; stroke-width: 2.5; }
+.print-svg .lg-c { fill: #fdf0cf; stroke: #b8860b; stroke-width: 3; }
 .print-svg .p-date { font: italic 16px 'Noto Serif', serif; fill: #5a3a1c; }
 .print-svg .seal rect { fill: #b3121b; }
 .print-svg .seal .seal-in { fill: none; stroke: #fff; stroke-width: 2; }
