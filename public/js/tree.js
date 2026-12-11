@@ -231,9 +231,29 @@ const Tree = (() => {
     return s;
   }
 
+  /**
+   * Hai họ cưới nhau: một người vừa đứng trong cây họ mình (con của bố mẹ),
+   * vừa đứng cạnh vợ / chồng ở cây họ kia. Khi cả hai chỗ cùng hiện trên màn hình,
+   * nối hai chỗ bằng đường đứt nét để thấy đó là cùng một người. (Chỉ trên màn hình, bản in không vẽ.)
+   */
+  function crossLinksSvg(layout) {
+    const home = new Map();
+    for (const n of layout.nodes) if (n.main && !n.ref) home.set(n.id, n);
+    let s = '';
+    for (const n of layout.nodes) {
+      if (n.main || !n.other) continue;
+      const h = home.get(n.id);
+      if (!h) continue;
+      const x1 = n.x + W / 2, y1 = n.y + H, x2 = h.x + W / 2, y2 = h.y + H;
+      const dip = Math.max(y1, y2) + 46;
+      s += `<path class="xlink" data-a="${esc(n.id)}" d="M${x1},${y1} C${x1},${dip} ${x2},${dip} ${x2},${y2}"/>`;
+    }
+    return s;
+  }
+
   /** SVG cho màn hình (khung nhìn được điều khiển bởi app) */
   function renderScreen(layout, opts) {
-    let s = linksSvg(layout, opts);
+    let s = crossLinksSvg(layout) + linksSvg(layout, opts);
     for (const n of layout.nodes) s += card(n, opts, 'screen');
     return s;
   }
