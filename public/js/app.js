@@ -17,7 +17,8 @@ const S = {
 const FIELD_LABELS = {
   hoTen: 'Họ tên', gioiTinh: 'Giới tính', ngaySinh: 'Ngày sinh', ngayMat: 'Ngày mất', conThu: 'Con thứ',
   fatherId: 'Cha', motherId: 'Mẹ', spouseIds: 'Vợ / chồng', childIds: 'Là cha/mẹ của', hoGiaDinh: 'Hộ gia đình',
-  laChuHo: 'Chủ hộ', queQuan: 'Quê quán', ngheNghiep: 'Nghề nghiệp', diaChi: 'Địa chỉ', ghiChu: 'Ghi chú'
+  laChuHo: 'Chủ hộ', queQuan: 'Quê quán', ngheNghiep: 'Nghề nghiệp', diaChi: 'Địa chỉ', ghiChu: 'Ghi chú',
+  newFather: 'Cha (thêm mới)', newMother: 'Mẹ (thêm mới)', newSpouses: 'Vợ / chồng (thêm mới)'
 };
 const TYPE_LABELS = { create: 'Thêm người', update: 'Sửa thông tin', delete: 'Xóa người', link: 'Liên kết tài khoản' };
 const STATUS = {
@@ -368,7 +369,7 @@ async function submitProposal(body) {
 }
 
 // ------------------------------------------------------------------ form thông tin người
-function openPersonForm({ mode, person = null, preset = {}, title }) {
+function openPersonForm({ mode, person = null, preset = {}, title, manual = false }) {
   const v = Object.assign({ hoTen: '', gioiTinh: 'nam', ngaySinh: '', ngayMat: '', conThu: '', fatherId: '', motherId: '', spouseIds: [],
     hoGiaDinh: '', laChuHo: false, queQuan: tenLang(), ngheNghiep: '', diaChi: '', ghiChu: '' }, person || {}, preset);
   let spouses = [...(v.spouseIds || [])];
@@ -394,12 +395,17 @@ function openPersonForm({ mode, person = null, preset = {}, title }) {
       <label class="f">Ngày mất (nếu có)<input type="text" name="ngayMat" value="${esc(v.ngayMat)}" placeholder="YYYY hoặc YYYY-MM-DD"></label>
       <label class="f">Là con thứ mấy<input type="number" name="conThu" min="1" max="49" value="${esc(v.conThu ?? '')}" placeholder="1, 2, 3…"></label>
     </div>
-    <div class="grid2">
+    ${manual ? `<div class="grid2">
+      <label class="f">Họ tên cha<input type="text" name="newFather" placeholder="vd: Nguyễn Văn Bình (để trống nếu không biết)"></label>
+      <label class="f">Họ tên mẹ<input type="text" name="newMother" placeholder="vd: Đỗ Thị Cúc (để trống nếu không biết)"></label>
+    </div>
+    <label class="f">Họ tên vợ / chồng<input type="text" name="newSpouses" placeholder="vd: Trần Thị Mai — nhiều người thì cách nhau dấu phẩy"></label>
+    <div class="small muted" style="margin:-4px 0 6px">Tên nhập ở đây sẽ được thêm vào gia phả cùng lúc. Nếu nhập tên cha, người cha sẽ là thủy tổ của dòng họ.</div>` : `<div class="grid2">
       <label class="f">Cha<select name="fatherId">${personOptions(v.fatherId, p => p.gioiTinh === 'nam' && (!person || p.id !== person.id))}</select></label>
       <label class="f">Mẹ<select name="motherId">${personOptions(v.motherId, p => p.gioiTinh === 'nu' && (!person || p.id !== person.id))}</select></label>
     </div>
     <label class="f">Vợ / chồng<div id="sp-chips"></div>
-      <select id="sp-add">${personOptions('', p => !person || p.id !== person.id, '+ Thêm vợ/chồng…')}</select></label>
+      <select id="sp-add">${personOptions('', p => !person || p.id !== person.id, '+ Thêm vợ/chồng…')}</select></label>`}
     <div class="grid2">
       <label class="f">Hộ gia đình<input type="text" name="hoGiaDinh" list="dl-ho" value="${esc(v.hoGiaDinh)}" placeholder="vd: Hộ Nguyễn Văn A">
         <datalist id="dl-ho">${hhs.map(h => `<option value="${esc(h.name)}">`).join('')}</datalist></label>
@@ -420,6 +426,7 @@ function openPersonForm({ mode, person = null, preset = {}, title }) {
     foot: `<button class="btn" data-close>Hủy</button><button class="btn primary" id="pf-save">${mode === 'create' ? 'Gửi đề xuất thêm' : 'Gửi đề xuất sửa'}</button>`,
     onMount: (el, close) => {
       const drawChips = () => {
+        if (manual) return;
         $('#sp-chips', el).innerHTML = spouses.length ? spouses.map(id => `<span class="chip ${P(id)?.gioiTinh === 'nam' ? 'm' : 'f'}">${esc(plabel(P(id)))}<button type="button" data-rm="${esc(id)}">✕</button></span>`).join('') : '<span class="muted small">Chưa có</span>';
         $$('[data-rm]', el).forEach(b => b.onclick = () => { spouses = spouses.filter(x => x !== b.dataset.rm); drawChips(); });
       };
@@ -433,7 +440,7 @@ function openPersonForm({ mode, person = null, preset = {}, title }) {
         $('#ho-new-name', el).textContent = h;
       };
       hoInp.addEventListener('input', showHan); showHan();
-      $('#sp-add', el).onchange = e => { const id = e.target.value; if (id && !spouses.includes(id)) spouses.push(id); e.target.value = ''; drawChips(); };
+      if (!manual) $('#sp-add', el).onchange = e => { const id = e.target.value; if (id && !spouses.includes(id)) spouses.push(id); e.target.value = ''; drawChips(); };
       $('#pf-save', el).onclick = async () => {
         const g = n => el.querySelector(`[name="${n}"]`);
         const hoRaw = g('ho').value.trim();
@@ -446,11 +453,16 @@ function openPersonForm({ mode, person = null, preset = {}, title }) {
         }
         const data = {
           hoTen: `${hoVal} ${g('ten').value.trim().replace(/\s+/g, ' ')}`, gioiTinh: g('gioiTinh').value, ngaySinh: g('ngaySinh').value, ngayMat: g('ngayMat').value,
-          conThu: g('conThu').value, fatherId: g('fatherId').value || null, motherId: g('motherId').value || null, spouseIds: spouses,
+          conThu: g('conThu').value, fatherId: manual ? null : g('fatherId').value || null, motherId: manual ? null : g('motherId').value || null, spouseIds: manual ? [] : spouses,
           hoGiaDinh: g('hoGiaDinh').value, laChuHo: g('laChuHo').checked, queQuan: g('queQuan').value, ngheNghiep: g('ngheNghiep').value,
           diaChi: g('diaChi').value, ghiChu: g('ghiChu').value
         };
         if (childIds.length) data.childIds = childIds;
+        if (manual) {
+          const nm = x => x.trim().replace(/\s+/g, ' ');
+          data.newFather = nm(g('newFather').value); data.newMother = nm(g('newMother').value);
+          data.newSpouses = g('newSpouses').value.split(/[,;\n]/).map(nm).filter(Boolean);
+        }
         try {
           $('#pf-save', el).disabled = true;
           const pr = await submitProposal(mode === 'create' ? { type: 'create', data, note: g('note').value } : { type: 'update', personId: person.id, data, note: g('note').value });
@@ -848,7 +860,7 @@ function viewClans(main) {
       await loadData();
     } catch (e) { toast(e.message, 'err'); }
   });
-  $('#c-add').onclick = () => openPersonForm({ mode: 'create', title: 'Thêm thủy tổ của một dòng họ mới', preset: { gioiTinh: 'nam' } });
+  $('#c-add').onclick = () => openPersonForm({ mode: 'create', title: 'Thêm thủy tổ của một dòng họ mới', preset: { gioiTinh: 'nam' }, manual: true });
 }
 
 // ------------------------------------------------------------------ DANH SÁCH
@@ -1243,6 +1255,7 @@ function ownedClans(userId) { return Object.entries(S.clanOwners).filter(([, u])
 function fmtVal(k, v) {
   if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return '<span class="muted">—</span>';
   if (k === 'fatherId' || k === 'motherId') return esc(P(v) ? P(v).hoTen : '(đã xóa)');
+  if (k === 'newSpouses') return esc(v.join(', '));
   if (k === 'spouseIds' || k === 'childIds') return v.map(id => esc(P(id) ? P(id).hoTen : '(đã xóa)')).join(', ');
   if (k === 'laChuHo') return v ? 'Có' : 'Không';
   if (k === 'gioiTinh') return v === 'nam' ? 'Nam' : 'Nữ';
