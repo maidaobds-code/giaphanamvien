@@ -146,8 +146,8 @@ function publicUser(u) {
   if (!u) return null;
   return { id: u.id, username: u.username, fullName: u.fullName, personId: u.personId || null, isAdmin: !!u.isAdmin, createdAt: u.createdAt };
 }
-/* Tài khoản mới đăng ký ở trạng thái 'pending' cho tới khi quản trị xác nhận ('active') hoặc từ chối ('rejected').
- * Tài khoản cũ không có trường status được coi là đã duyệt. */
+/* Tài khoản mới đăng ký được dùng ngay ('active'); quản trị vẫn có thể khóa ('rejected').
+ * Tài khoản cũ không có trường status được coi là đã duyệt; tài khoản 'pending' (từ trước) được kích hoạt khi đăng nhập. */
 const userStatus = u => u.status || 'active';
 /** Thông tin đăng ký (chỉ quản trị xem) */
 function regView(u) {
@@ -592,20 +592,20 @@ async function handleApi(req, res, pathname, body) {
       ghiChu: cleanStr(body.ghiChu, 300)
     };
     if (reg.namSinh && !/^\d{4}$/.test(reg.namSinh)) return send(res, 400, { error: 'Năm sinh gồm 4 chữ số, vd 1985' });
-    if (!first && (!reg.tenBo || !reg.tenMe)) return send(res, 400, { error: 'Vui lòng nhập tên bố và tên mẹ để quản trị xác minh' });
+    if (!first && (!reg.tenBo || !reg.tenMe)) return send(res, 400, { error: 'Vui lòng nhập tên bố và tên mẹ' });
     const { salt, hash } = hashPassword(password);
-    // người đầu tiên là quản trị, được duyệt ngay; những người sau chờ quản trị xác nhận
+    // nhập đủ thông tin là dùng được ngay (người đầu tiên là quản trị);
+    // sửa gia phả hoặc xin liên kết vào gia phả vẫn phải qua đề xuất chờ duyệt
     const u = { id: newId('u'), username, fullName, salt, hash, personId: null, isAdmin: first, createdAt: now(),
-      status: first ? 'active' : 'pending', reg };
+      status: 'active', reg };
     db.users.push(u);
-    if (first) { startSession(res, u); saveDb(); return send(res, 200, { user: publicUser(u) }); }
-    saveDb();
-    return send(res, 200, { pending: true, message: 'Đã gửi yêu cầu tạo tài khoản. Bạn đăng nhập được sau khi quản trị xác nhận.' });
+    startSession(res, u); saveDb();
+    return send(res, 200, { user: publicUser(u) });
   }
   if (pathname === '/api/login' && method === 'POST') {
     const u = db.users.find(x => x.username === cleanStr(body.username, 40).toLowerCase());
     if (!u || !checkPassword(String(body.password || ''), u)) return send(res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu' });
-    if (userStatus(u) === 'pending') return send(res, 403, { error: 'Tài khoản đang chờ quản trị xác nhận. Vui lòng quay lại sau.' });
+    if (userStatus(u) === 'pending') { u.status = 'active'; saveDb(); } // tài khoản chờ duyệt từ trước: kích hoạt luôn
     if (userStatus(u) === 'rejected') return send(res, 403, { error: 'Yêu cầu tạo tài khoản đã bị từ chối' + (u.rejectReason ? ': ' + u.rejectReason : '') + '. Liên hệ quản trị của làng.' });
     startSession(res, u);
     return send(res, 200, { user: publicUser(u) });

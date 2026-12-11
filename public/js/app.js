@@ -224,13 +224,13 @@ function renderAuth(mode = 'login') {
         <label class="f">Họ tên bố *<input type="text" name="tenBo" required placeholder="vd: Nguyễn Văn Bình"></label>
         <label class="f">Họ tên mẹ *<input type="text" name="tenMe" required placeholder="vd: Đỗ Thị Cúc"></label>
       </div>
-      <label class="f">Ghi chú cho quản trị (không bắt buộc)<input type="text" name="ghiChu" placeholder="vd: con thứ hai, nhà ở xóm Đông"></label>
+      <label class="f">Ghi chú (không bắt buộc)<input type="text" name="ghiChu" placeholder="vd: con thứ hai, nhà ở xóm Đông"></label>
       <div class="reg-sep">Thông tin đăng nhập</div>` : ''}
       <label class="f">Tên đăng nhập<input type="text" name="username" required autocomplete="username" placeholder="vd: nguyenvana"></label>
       <label class="f">Mật khẩu<input type="password" name="password" required autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"></label>
       <div class="err" id="auth-err">${S.bootError ? esc(S.bootError) : ''}</div>
       <button class="btn primary" style="justify-content:center;padding:10px">${mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</button>
-      ${mode === 'register' ? '<p class="small muted" style="margin:0">🛈 Yêu cầu tạo tài khoản được gửi tới <b>quản trị</b>. Quản trị dựa vào tên bố mẹ để xác minh và gắn bạn vào đúng chỗ trong gia phả; bạn đăng nhập được sau khi được xác nhận.</p>' : ''}
+      ${mode === 'register' ? '<p class="small muted" style="margin:0">🛈 Nhập đủ thông tin là dùng được ngay. Việc sửa gia phả hoặc xin liên kết mình vào gia phả sẽ cần được duyệt.</p>' : ''}
     </form></div></div>`;
   if (mode === 'register') $('.auth-card').classList.add('wide');
   $$('.auth-tabs button').forEach(b => b.onclick = () => renderAuth(b.dataset.m));
@@ -1303,7 +1303,7 @@ function viewPending(main) {
   const regs = (S.registrations || []).filter(u => u.status === 'pending');
   main.innerHTML = `<div class="page-head"><div><h2>Đề xuất chờ duyệt</h2>
     <p>Mọi sửa đổi <b>chỉ hiển thị khi chủ gia phả</b> của dòng họ liên quan duyệt. Thành viên khác góp ý đúng / sai để chủ gia phả tham khảo.</p></div></div>
-    ${S.me.isAdmin ? `<div class="panel" style="border-color:#e8c46a"><h3>Tài khoản mới chờ xác nhận (${regs.length})</h3>
+    ${S.me.isAdmin && regs.length ? `<div class="panel" style="border-color:#e8c46a"><h3>Tài khoản mới chờ xác nhận (${regs.length})</h3>
       ${regs.map(regCard).join('') || '<div class="empty">Không có yêu cầu tạo tài khoản nào</div>'}</div>` : ''}
     ${toApprove.length || mineClans.length || S.me.isAdmin ? `<div class="panel" style="border-color:#e8c46a"><h3>Chờ bạn duyệt (${toApprove.length})${mineClans.length ? ` <span class="chip yellow">Chủ gia phả ${esc(mineClans.map(c => lc(clanTitle(c))).join(', '))}</span>` : ''}</h3>
       ${toApprove.map(propCard).join('') || '<div class="empty">Không có đề xuất nào chờ bạn duyệt 🎉</div>'}</div>` : ''}

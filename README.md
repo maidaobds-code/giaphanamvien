@@ -33,9 +33,9 @@ Mở <http://localhost:3000>. Đổi cổng bằng biến `PORT`. Dữ liệu l�
   giữa các họ; từ đây xem cây, danh sách hoặc in gia phả riêng từng họ. Cây gia phả và danh sách đều lọc được theo họ.
 - **Phân quyền (mục Tài khoản, chỉ quản trị)**: bật / tắt **quyền quản trị** cho từng người và **giao quyền phê duyệt**
   (chủ gia phả) từng dòng họ; xem nhanh người phê duyệt của mỗi dòng họ.
-- **Đăng ký có xác nhận**: người đăng ký nhập họ tên, năm sinh, **tên bố, tên mẹ**; yêu cầu được gửi tới **quản trị**
-  (mục *Chờ duyệt* → *Tài khoản mới chờ xác nhận*). App gợi ý người khớp trong gia phả (trùng tên, tên bố, tên mẹ, năm sinh)
-  để quản trị xác nhận và liên kết luôn, hoặc từ chối kèm lý do. Chưa được xác nhận thì chưa đăng nhập được.
+- **Đăng ký dùng ngay**: người đăng ký nhập đủ họ tên, năm sinh, **tên bố, tên mẹ** là tài khoản dùng được ngay,
+  không cần chờ duyệt. Chỉ việc **sửa gia phả** hoặc **xin liên kết vào gia phả** mới cần được xác nhận.
+  Quản trị vẫn xem được thông tin đăng ký và có thể khóa tài khoản nếu cần.
   Người đăng ký đầu tiên (khi gia phả còn trống) thành quản trị ngay.
 - **Dòng họ tính theo thủy tổ, không theo tên họ**: hai dòng cùng họ Nguyễn nhưng không chung tổ tiên là hai dòng riêng
   (mỗi dòng có cây, chủ gia phả, chữ Hán riêng). Đặt **tên gọi phân biệt** (vd. "xóm Đông", "xóm Bắc"); nếu chưa đặt,
